@@ -136,7 +136,7 @@ async function readJsonOrNull(file) {
   try { return { raw: await fs.promises.readFile(file, 'utf8') }; } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
-export function createPublisher({ pubDir, root, run = defaultRun, now = () => new Date() }) {
+export function createPublisher({ pubDir, root, run = defaultRun, now = () => new Date(), backup = async () => {} }) {
   const state = { running: false, stage: '', log: [], done: false, ok: false, url: '', error: null };
   const note = (s) => { state.stage = s; state.log.push(s); };
   const git = (args, cwd = root, timeout) => run('git', args, { cwd, timeout });
@@ -198,6 +198,44 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
   }
 
   async function preview() { return (await plan()).pv; }
+
+  // 仮保存を消す（公開中に書き換わったファイルは残す）。残りが無ければ base.json も消す。
+  async function clearSnapshot(snapshot) {
+    let remain = 0;
+    for (const s of snapshot) {
+      if (path.basename(s.file) === 'base.json') continue;
+      const cur = await readJsonOrNull(s.file);
+      if (cur && cur.raw === s.raw) await fs.promises.rm(s.file, { force: true }); else if (cur) remain++;
+    }
+    const left = await listDraftFaces();
+    if (remain === 0 && left.length === 0 && !(await readJsonOrNull(path.join(pubDir, 'index.json')))) await fs.promises.rm(path.join(pubDir, 'base.json'), { force: true });
+  }
+
+  // 衝突した仮保存を捨てる（#848）。{ file } は1ファイル、{ all: true } は全部。捨てる前に backup で退避する。戻り値 { status, body }。
+  async function discard(arg) {
+    if (state.running) return { status: 409, body: { messages: [MSG_RUNNING] } };
+    const a = arg && typeof arg === 'object' ? arg : {};
+    const targets = [];
+    if (a.all === true) {
+      for (const id of await listDraftFaces()) targets.push({ id, file: path.join(pubDir, 'lessons', `${id}.json`) });
+      targets.push({ id: 'index', file: path.join(pubDir, 'index.json') });
+    } else {
+      if (typeof a.file !== 'string' || !(a.file === 'index.json' || /^[a-z0-9-]+\.json$/.test(a.file))) return { status: 400, body: { messages: ['file は index.json か <id>.json にしてください'] } };
+      const isIndex = a.file === 'index.json';
+      targets.push({ id: a.file.slice(0, -5), file: isIndex ? path.join(pubDir, 'index.json') : path.join(pubDir, 'lessons', a.file) });
+    }
+    const removed = [];
+    for (const t of targets) {
+      const cur = await readJsonOrNull(t.file);
+      if (!cur) continue;
+      await backup(t.id, cur.raw);
+      await fs.promises.rm(t.file, { force: true });
+      removed.push(path.basename(t.file));
+    }
+    if (removed.length === 0) return { status: 404, body: { messages: ['捨てる仮保存がありません'] } };
+    if ((await listDraftFaces()).length === 0 && !(await readJsonOrNull(path.join(pubDir, 'index.json')))) await fs.promises.rm(path.join(pubDir, 'base.json'), { force: true });
+    return { status: 200, body: { ok: true, removed } };
+  }
 
   async function publishJob() {
     let stage = '';
@@ -268,17 +306,17 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
         url = r.stdout.trim().split('\n').pop().trim();
       } catch (e) { throw fail(tail(e)); }
       step('自動マージの予約');
-      try { await run('gh', ['pr', 'merge', url, '--auto', '--squash'], { cwd: keep }); } catch (e) { state.url = url; throw fail(tail(e)); }
-
-      // 仮保存を消す（公開中に書き換わったファイルは残す）。残りが無ければ base.json も消す。
-      let remain = 0;
-      for (const s of writes.snapshot) {
-        if (path.basename(s.file) === 'base.json') continue;
-        const cur = await readJsonOrNull(s.file);
-        if (cur && cur.raw === s.raw) await fs.promises.rm(s.file, { force: true }); else if (cur) remain++;
+      try { await run('gh', ['pr', 'merge', url, '--auto', '--squash'], { cwd: keep }); } catch (e) {
+        // PR はできているので、成功時と同じく仮保存を片付ける（再実行で同じ PR を作らない。#848）
+        await clearSnapshot(writes.snapshot);
+        state.url = url;
+        state.ok = false;
+        state.error = { stage: '自動マージの予約', message: `PRは作りましたが、自動マージの予約に失敗しました。GitHub で PR をマージしてください（${url}）\n${tail(e)}`, summary: '自動マージの予約で止まりました（PRはできています）' };
+        note(state.error.summary);
+        return;
       }
-      const left = await listDraftFaces();
-      if (remain === 0 && left.length === 0 && !(await readJsonOrNull(path.join(pubDir, 'index.json')))) await fs.promises.rm(path.join(pubDir, 'base.json'), { force: true });
+
+      await clearSnapshot(writes.snapshot);
       state.url = url;
       state.ok = true;
       note(MSG_PR_OK);
@@ -313,5 +351,5 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
 
   const status = () => ({ running: state.running, done: state.done, ok: state.ok, stage: state.stage, log: [...state.log], url: state.url, error: state.error });
 
-  return { preview, start, status, isRunning: () => state.running };
+  return { preview, start, status, discard, isRunning: () => state.running };
 }

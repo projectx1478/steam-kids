@@ -29,6 +29,37 @@ function setRunning(v) {
   $('publish-close').disabled = v;
   $('publish-back').disabled = v;
   if (v) $('publish-go').disabled = true;
+  for (const b of document.querySelectorAll('#publish-ng .publish-discard')) b.disabled = v;
+}
+
+// 衝突した仮保存を捨てる（#848）。確認のあと POST /api/publish/discard、成功したらプレビューを取り直す。
+async function discard(payload, question) {
+  if (running || !confirm(question)) return;
+  try {
+    const res = await fetch('/api/publish/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!res.ok) {
+      let m = '仮保存を捨てられません';
+      try { m = ((await res.json()).messages || [m]).join(' / '); } catch { /* 既定の文言 */ }
+      setNg([m]);
+      return;
+    }
+    const pv = await (await fetch('/api/publish/preview')).json();
+    $('publish-log').replaceChildren();
+    renderPreview(pv);
+  } catch {
+    setNg(['仮保存を捨てられません（サーバーに接続できません）']);
+  }
+}
+
+function discardButton(id, label, payload, question) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn sm publish-discard';
+  b.id = id;
+  b.textContent = label;
+  b.disabled = running;
+  b.addEventListener('click', () => discard(payload, question));
+  return b;
 }
 
 function renderPreview(pv) {
@@ -40,6 +71,11 @@ function renderPreview(pv) {
   }
   const lead = (pv.messages || []).slice();
   setNg([...lead, ...msgs]);
+  // 衝突の仮保存を、ファイルごとに1つのボタンで捨てられる。base が無い・main に無いときは全部捨てる。
+  const ng = $('publish-ng');
+  const files = [...new Set((pv.conflicts || []).map((c) => c.file))];
+  files.forEach((f, i) => ng.append(discardButton(`publish-discard-${i}`, `${f} の仮保存を捨てる`, { file: f }, `${f} の仮保存を捨てます（backups/ に退避します）`)));
+  if (pv.baseMissing || pv.baseGone) ng.append(discardButton('publish-discard-all', '仮保存をすべて捨てる', { all: true }, '仮保存をすべて捨てます（backups/ に退避します）'));
   for (const cat of CATEGORIES) {
     const items = (pv.changes || []).filter((c) => c.category === cat);
     if (items.length === 0) continue;
@@ -83,7 +119,7 @@ async function go() {
   setNg([]);
   $('publish-log').replaceChildren();
   try {
-    const res = await fetch('/api/publish', { method: 'POST' });
+    const res = await fetch('/api/publish', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
     if (res.status === 409) { setNg(['公開は実行中です']); setRunning(false); $('publish-go').disabled = true; return; }
     if (!res.ok) throw new Error('post');
   } catch {

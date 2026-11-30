@@ -568,7 +568,7 @@ export function checkIndexChange(current, next) {
   return problems;
 }
 
-async function handleIndex(req, res, opts) {
+async function handleIndex(req, res, opts, publisher) {
   const dir = lessonsDirOf(opts);
   const pubDir = publishDirOf(opts);
   const file = pubFileOf(pubDir, 'index.json');
@@ -578,6 +578,7 @@ async function handleIndex(req, res, opts) {
   try { current = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: ['index.json: JSONとして読めません'] }); }
   if (req.method === 'GET') return sendJson(res, 200, current);
   if (req.method !== 'PUT') return sendJson(res, 404, { messages: ['Not Found'] });
+  if (publisher.isRunning()) return sendJson(res, 409, { messages: ['公開中は保存できません。公開が終わってから保存してください'] });
 
   const text = await readBody(req);
   if (text === null) return sendJson(res, 400, { messages: ['body が大きすぎます'] });
@@ -616,7 +617,7 @@ async function handleIndex(req, res, opts) {
   sendJson(res, 200, { ok: true, moved: [...moved.keys()] });
 }
 
-async function handleLessons(req, res, pathname, opts) {
+async function handleLessons(req, res, pathname, opts, publisher) {
   const dir = lessonsDirOf(opts);
   const pubDir = publishDirOf(opts);
   if (pathname === '/api/lessons') {
@@ -636,6 +637,7 @@ async function handleLessons(req, res, pathname, opts) {
   try { current = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: [`${id}.json: JSONとして読めません`] }); }
   if (req.method === 'GET') return sendJson(res, 200, { ok: true, lessonId: id, steps: current.steps, keepHandwritten: current.stageGen && typeof current.stageGen === 'object' ? (current.stageGen.keepHandwritten ?? []) : null });
   if (req.method !== 'PUT') return sendJson(res, 404, { messages: ['Not Found'] });
+  if (publisher.isRunning()) return sendJson(res, 409, { messages: ['公開中は保存できません。公開が終わってから保存してください'] });
 
   const text = await readBody(req);
   if (text === null) return sendJson(res, 400, { messages: ['body が大きすぎます'] });
@@ -725,7 +727,7 @@ async function handleDrafts(req, res, pathname, opts) {
   sendJson(res, 200, { ok: true });
 }
 
-// 公開（#685 段2）：GET /api/publish/preview（書かない）・POST /api/publish（開始。実行中は 409）・GET /api/publish/status（進捗）
+// 公開（#685 段2）：GET /api/publish/preview（書かない）・POST /api/publish（開始。実行中は 409）・GET /api/publish/status（進捗）・POST /api/publish/discard（衝突した仮保存を捨てる。#848）
 async function handlePublish(req, res, pathname, publisher) {
   if (req.method === 'GET' && pathname === '/api/publish/preview') return sendJson(res, 200, await publisher.preview());
   if (req.method === 'GET' && pathname === '/api/publish/status') return sendJson(res, 200, publisher.status());
@@ -733,11 +735,18 @@ async function handlePublish(req, res, pathname, publisher) {
     if (!publisher.start()) return sendJson(res, 409, { messages: ['公開は実行中です'] });
     return sendJson(res, 202, { ok: true });
   }
+  if (req.method === 'POST' && pathname === '/api/publish/discard') {
+    const text = await readBody(req);
+    let body = null;
+    try { body = text === null ? null : JSON.parse(text); } catch { body = null; }
+    const r = await publisher.discard(body);
+    return sendJson(res, r.status, r.body);
+  }
   return sendJson(res, 404, { messages: ['Not Found'] });
 }
 
 export function createEditorServer(opts = {}) {
-  const publisher = createPublisher({ pubDir: publishDirOf(opts), root: opts.publishRoot || ROOT, run: opts.publishRun });
+  const publisher = createPublisher({ pubDir: publishDirOf(opts), root: opts.publishRoot || ROOT, run: opts.publishRun, backup: (id, raw) => backupLesson(id, raw, backupsDirOf(opts)) });
   return http.createServer((req, res) => {
     const notFound = () => { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not Found'); };
     const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -746,11 +755,11 @@ export function createEditorServer(opts = {}) {
       return;
     }
     if (pathname === '/api/lessons' || pathname.startsWith('/api/lessons/')) {
-      handleLessons(req, res, pathname, opts).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
+      handleLessons(req, res, pathname, opts, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
     }
     if (pathname === '/api/index') {
-      handleIndex(req, res, opts).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
+      handleIndex(req, res, opts, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
     }
     if (pathname === '/api/drafts' || pathname.startsWith('/api/drafts/')) {
