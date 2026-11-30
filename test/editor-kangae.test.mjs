@@ -78,3 +78,15 @@ test('POST /api/kangae: 200／不正な入力は400', async () => {
     await new Promise((res) => srv.close(res));
   }
 });
+
+test('runKangae: signal を abort すると安全弁を待たず status:aborted で返る（事前 abort でも即返る。#847）', async () => {
+  const ac = new AbortController();
+  const t0 = Date.now();
+  const p = runKangae(LINE, { kangaeTimeoutMs: 60000, kangaeWorkerFile: HANG_WORKER, signal: ac.signal });
+  setTimeout(() => ac.abort(), 100);
+  assert.deepEqual(await p, { status: 'aborted' });
+  assert.ok(Date.now() - t0 < 5000, 'タイムアウト(60秒)を待たずに返る');
+  const pre = new AbortController();
+  pre.abort();
+  assert.deepEqual(await runKangae(LINE, { kangaeTimeoutMs: 60000, kangaeWorkerFile: HANG_WORKER, signal: pre.signal }), { status: 'aborted' });
+});

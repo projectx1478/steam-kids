@@ -89,7 +89,8 @@ export function checkAnalyzeInput(body) {
 }
 
 // spec を worker_threads で判定する。timeoutMs を超えたら打ち切り、status:'timeout'（他の値は null）。
-export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = WORKER_FILE } = {}) {
+// signal を abort すると worker を止めて status:'aborted'（#847。接続が切れた判定を走らせ続けない）。
+export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = WORKER_FILE, signal } = {}) {
   return new Promise((resolve) => {
     const worker = new Worker(workerFile, { workerData: { spec } });
     let done = false;
@@ -106,6 +107,10 @@ export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = 
       else finish({ status: 'ok', clearable: false, shortest: null, matters: null, turns: null, gradient: [], messages: [`判定中にエラー: ${m && m.error}`] });
     });
     worker.once('error', (e) => finish({ status: 'ok', clearable: false, shortest: null, matters: null, turns: null, gradient: [], messages: [`判定中にエラー: ${e.message}`] }));
+    if (signal) {
+      if (signal.aborted) finish({ status: 'aborted' });
+      else signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true });
+    }
   });
 }
 
@@ -115,7 +120,8 @@ const KANGAE_WORKER_FILE = path.join(EDITOR_DIR, 'kangae-worker.mjs');
 const kangaeError = (msg) => ({ value: null, reason: `判定中にエラー: ${msg}` });
 
 // spec を worker_threads で判定する。timeoutMs を超えたら打ち切り { status:'timeout' }、それ以外は { status:'ok', k1, k2, k3 }。
-export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWorkerFile = KANGAE_WORKER_FILE } = {}) {
+// signal を abort すると worker を止めて { status:'aborted' }（#847）。
+export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWorkerFile = KANGAE_WORKER_FILE, signal } = {}) {
   return new Promise((resolve) => {
     const worker = new Worker(kangaeWorkerFile, { workerData: { spec } });
     let done = false;
@@ -133,6 +139,10 @@ export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWor
       else failed(m && m.error);
     });
     worker.once('error', (e) => failed(e.message));
+    if (signal) {
+      if (signal.aborted) finish({ status: 'aborted' });
+      else signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true });
+    }
   });
 }
 
@@ -159,12 +169,25 @@ function readBody(req) {
 // 編集中の面（steps の index 番目を spec で置き換えたもの）を、前後の play と比べる。下書きは比べない。
 // repeatBox の面は箱なしの最短のみ。groupRepeats の面と通常の面は混ぜない（種類が違う隣は比べない）。
 // 戻り値 { gradient:[{lessonId,index,shortest,ok}], messages }。gradient は前・編集中・後の順で、ok は直前の面より短くないこと。
+// 前後の面の最短手数の記憶（#847）。同じ面を編集のたびに計算し直さない（メインスレッドで同期計算するため）。キーは種類＋面の JSON。上限を超えたら古い順に消す。
+const DIST_CACHE_MAX = 256;
+const distCache = new Map();
+
 export function computeGradient({ lessonId, index, steps, spec, shortest }) {
   const none = { gradient: [], messages: [] };
   if (!Array.isArray(steps) || !Number.isInteger(index) || index < 0 || index >= steps.length) return none;
   if (typeof shortest !== 'number' || shortest === Infinity) return none;
   const grouped = !!spec.groupRepeats;
   const distOf = (play) => {
+    if (!play || typeof play !== 'object') return null;
+    const key = `${grouped ? 'g' : 'p'}:${JSON.stringify(play)}`;
+    if (distCache.has(key)) return distCache.get(key);
+    const d = distOfUncached(play);
+    distCache.set(key, d);
+    if (distCache.size > DIST_CACHE_MAX) distCache.delete(distCache.keys().next().value);
+    return d;
+  };
+  const distOfUncached = (play) => {
     if (!play || !play.start || !play.goal || !play.grid || !play.grid.cols || !play.grid.rows) return null;
     if (!!play.groupRepeats !== grouped) return null;
     const board = boardSpec({ ...play, allowedCommands: play.allowedCommands ?? ['up', 'down', 'left', 'right'] });
@@ -213,7 +236,10 @@ async function handleAnalyze(req, res, opts) {
     } catch { return sendJson(res, 404, { messages: [`lessonId=${lessonId} のレッスンがありません`] }); }
     if (index !== undefined && !(Array.isArray(steps) && index < steps.length)) return sendJson(res, 400, { messages: ['index が範囲外です'] });
   }
-  const result = await runAnalyze(body.spec, opts);
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  const result = await runAnalyze(body.spec, { ...opts, signal: ac.signal });
+  if (result.status === 'aborted') return; // 接続はもう無い
   if (result.status === 'ok' && steps && index !== undefined) {
     const g = computeGradient({ lessonId, index, steps, spec: body.spec, shortest: result.shortest });
     result.gradient = g.gradient;
@@ -230,7 +256,11 @@ async function handleKangae(req, res, opts) {
   try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: ['JSON として読めません'] }); }
   const problems = checkAnalyzeInput(body);
   if (problems.length > 0) return sendJson(res, 400, { messages: problems });
-  sendJson(res, 200, await runKangae(body.spec, opts));
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  const result = await runKangae(body.spec, { ...opts, signal: ac.signal });
+  if (result.status === 'aborted') return; // 接続はもう無い
+  sendJson(res, 200, result);
 }
 
 // ---- たたき台の生成（#401 段1）。stageGen（docs/lesson-schema.md）から候補盤を出す ----

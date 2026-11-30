@@ -304,6 +304,7 @@ const metricsEl = document.createElement('div');
 metricsEl.id = 'metrics';
 statusEl.after(metricsEl);
 let analyzeTimer = null;
+let analyzeCtl = null; // 前の判定の AbortController。新しい判定を送るとき中断する（#847）
 
 function showMetrics(lines) {
   metricsEl.replaceChildren(...lines.map((t) => {
@@ -315,7 +316,11 @@ function showMetrics(lines) {
 
 async function analyzeNow() {
   const gen = nextGeneration(state);
-  const post = (url, payload) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  if (analyzeCtl) analyzeCtl.abort();
+  const ctl = new AbortController();
+  analyzeCtl = ctl;
+  const post = (url, payload) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctl.signal });
+  const aborted = (e) => e && e.name === 'AbortError';
   const wait = () => [
     ...[...pendingSwitches(state.spec), ...pendingGroupSwitches(state.spec)].map((p) => `接続待ち: スイッチ (${p.x},${p.y}) に壁がつながっていない`),
     ...pendingKeys(state.spec).map((p) => `接続待ち: ${p.kind === 'keys' ? 'かぎ' : 'ドア'} (${p.x},${p.y}) に同じ色の${p.kind === 'keys' ? 'ドア' : 'かぎ'}が無い`),
@@ -333,14 +338,14 @@ async function analyzeNow() {
       const body = await res.json();
       analyzeLines = res.ok ? formatMetrics(body) : ['未判定', ...(body.messages || []).map((m) => `! ${m}`)];
     })
-    .catch(() => { analyzeLines = ['未判定（判定サーバーに接続できません）']; })
+    .catch((e) => { if (!aborted(e)) analyzeLines = ['未判定（判定サーバーに接続できません）']; })
     .then(show);
   const kangae = post('/api/kangae', { spec: state.spec })
     .then(async (res) => {
       const body = await res.json();
       kangaeLines = res.ok ? formatKangae(body) : ['考えどころ: 未判定', ...(body.messages || []).map((m) => `! ${m}`)];
     })
-    .catch(() => { kangaeLines = ['考えどころ: 未判定（判定サーバーに接続できません）']; })
+    .catch((e) => { if (!aborted(e)) kangaeLines = ['考えどころ: 未判定（判定サーバーに接続できません）']; })
     .then(show);
   await Promise.all([analyze, kangae]);
 }
