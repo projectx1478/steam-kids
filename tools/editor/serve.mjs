@@ -89,7 +89,8 @@ export function checkAnalyzeInput(body) {
 }
 
 // spec を worker_threads で判定する。timeoutMs を超えたら打ち切り、status:'timeout'（他の値は null）。
-export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = WORKER_FILE } = {}) {
+// signal を abort すると worker を止めて status:'aborted'（#847。接続が切れた判定を走らせ続けない）。
+export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = WORKER_FILE, signal } = {}) {
   return new Promise((resolve) => {
     const worker = new Worker(workerFile, { workerData: { spec } });
     let done = false;
@@ -106,6 +107,10 @@ export function runAnalyze(spec, { timeoutMs = ANALYZE_TIMEOUT_MS, workerFile = 
       else finish({ status: 'ok', clearable: false, shortest: null, matters: null, turns: null, gradient: [], messages: [`判定中にエラー: ${m && m.error}`] });
     });
     worker.once('error', (e) => finish({ status: 'ok', clearable: false, shortest: null, matters: null, turns: null, gradient: [], messages: [`判定中にエラー: ${e.message}`] }));
+    if (signal) {
+      if (signal.aborted) finish({ status: 'aborted' });
+      else signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true });
+    }
   });
 }
 
@@ -115,7 +120,8 @@ const KANGAE_WORKER_FILE = path.join(EDITOR_DIR, 'kangae-worker.mjs');
 const kangaeError = (msg) => ({ value: null, reason: `判定中にエラー: ${msg}` });
 
 // spec を worker_threads で判定する。timeoutMs を超えたら打ち切り { status:'timeout' }、それ以外は { status:'ok', k1, k2, k3 }。
-export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWorkerFile = KANGAE_WORKER_FILE } = {}) {
+// signal を abort すると worker を止めて { status:'aborted' }（#847）。
+export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWorkerFile = KANGAE_WORKER_FILE, signal } = {}) {
   return new Promise((resolve) => {
     const worker = new Worker(kangaeWorkerFile, { workerData: { spec } });
     let done = false;
@@ -133,6 +139,10 @@ export function runKangae(spec, { kangaeTimeoutMs = KANGAE_TIMEOUT_MS, kangaeWor
       else failed(m && m.error);
     });
     worker.once('error', (e) => failed(e.message));
+    if (signal) {
+      if (signal.aborted) finish({ status: 'aborted' });
+      else signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true });
+    }
   });
 }
 
@@ -159,12 +169,25 @@ function readBody(req) {
 // 編集中の面（steps の index 番目を spec で置き換えたもの）を、前後の play と比べる。下書きは比べない。
 // repeatBox の面は箱なしの最短のみ。groupRepeats の面と通常の面は混ぜない（種類が違う隣は比べない）。
 // 戻り値 { gradient:[{lessonId,index,shortest,ok}], messages }。gradient は前・編集中・後の順で、ok は直前の面より短くないこと。
+// 前後の面の最短手数の記憶（#847）。同じ面を編集のたびに計算し直さない（メインスレッドで同期計算するため）。キーは種類＋面の JSON。上限を超えたら古い順に消す。
+const DIST_CACHE_MAX = 256;
+const distCache = new Map();
+
 export function computeGradient({ lessonId, index, steps, spec, shortest }) {
   const none = { gradient: [], messages: [] };
   if (!Array.isArray(steps) || !Number.isInteger(index) || index < 0 || index >= steps.length) return none;
   if (typeof shortest !== 'number' || shortest === Infinity) return none;
   const grouped = !!spec.groupRepeats;
   const distOf = (play) => {
+    if (!play || typeof play !== 'object') return null;
+    const key = `${grouped ? 'g' : 'p'}:${JSON.stringify(play)}`;
+    if (distCache.has(key)) return distCache.get(key);
+    const d = distOfUncached(play);
+    distCache.set(key, d);
+    if (distCache.size > DIST_CACHE_MAX) distCache.delete(distCache.keys().next().value);
+    return d;
+  };
+  const distOfUncached = (play) => {
     if (!play || !play.start || !play.goal || !play.grid || !play.grid.cols || !play.grid.rows) return null;
     if (!!play.groupRepeats !== grouped) return null;
     const board = boardSpec({ ...play, allowedCommands: play.allowedCommands ?? ['up', 'down', 'left', 'right'] });
@@ -213,7 +236,10 @@ async function handleAnalyze(req, res, opts) {
     } catch { return sendJson(res, 404, { messages: [`lessonId=${lessonId} のレッスンがありません`] }); }
     if (index !== undefined && !(Array.isArray(steps) && index < steps.length)) return sendJson(res, 400, { messages: ['index が範囲外です'] });
   }
-  const result = await runAnalyze(body.spec, opts);
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  const result = await runAnalyze(body.spec, { ...opts, signal: ac.signal });
+  if (result.status === 'aborted') return; // 接続はもう無い
   if (result.status === 'ok' && steps && index !== undefined) {
     const g = computeGradient({ lessonId, index, steps, spec: body.spec, shortest: result.shortest });
     result.gradient = g.gradient;
@@ -230,7 +256,11 @@ async function handleKangae(req, res, opts) {
   try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: ['JSON として読めません'] }); }
   const problems = checkAnalyzeInput(body);
   if (problems.length > 0) return sendJson(res, 400, { messages: problems });
-  sendJson(res, 200, await runKangae(body.spec, opts));
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+  const result = await runKangae(body.spec, { ...opts, signal: ac.signal });
+  if (result.status === 'aborted') return; // 接続はもう無い
+  sendJson(res, 200, result);
 }
 
 // ---- たたき台の生成（#401 段1）。stageGen（docs/lesson-schema.md）から候補盤を出す ----
@@ -568,7 +598,7 @@ export function checkIndexChange(current, next) {
   return problems;
 }
 
-async function handleIndex(req, res, opts) {
+async function handleIndex(req, res, opts, publisher) {
   const dir = lessonsDirOf(opts);
   const pubDir = publishDirOf(opts);
   const file = pubFileOf(pubDir, 'index.json');
@@ -578,6 +608,7 @@ async function handleIndex(req, res, opts) {
   try { current = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: ['index.json: JSONとして読めません'] }); }
   if (req.method === 'GET') return sendJson(res, 200, current);
   if (req.method !== 'PUT') return sendJson(res, 404, { messages: ['Not Found'] });
+  if (publisher.isRunning()) return sendJson(res, 409, { messages: ['公開中は保存できません。公開が終わってから保存してください'] });
 
   const text = await readBody(req);
   if (text === null) return sendJson(res, 400, { messages: ['body が大きすぎます'] });
@@ -616,7 +647,7 @@ async function handleIndex(req, res, opts) {
   sendJson(res, 200, { ok: true, moved: [...moved.keys()] });
 }
 
-async function handleLessons(req, res, pathname, opts) {
+async function handleLessons(req, res, pathname, opts, publisher) {
   const dir = lessonsDirOf(opts);
   const pubDir = publishDirOf(opts);
   if (pathname === '/api/lessons') {
@@ -636,6 +667,7 @@ async function handleLessons(req, res, pathname, opts) {
   try { current = JSON.parse(raw); } catch { return sendJson(res, 400, { messages: [`${id}.json: JSONとして読めません`] }); }
   if (req.method === 'GET') return sendJson(res, 200, { ok: true, lessonId: id, steps: current.steps, keepHandwritten: current.stageGen && typeof current.stageGen === 'object' ? (current.stageGen.keepHandwritten ?? []) : null });
   if (req.method !== 'PUT') return sendJson(res, 404, { messages: ['Not Found'] });
+  if (publisher.isRunning()) return sendJson(res, 409, { messages: ['公開中は保存できません。公開が終わってから保存してください'] });
 
   const text = await readBody(req);
   if (text === null) return sendJson(res, 400, { messages: ['body が大きすぎます'] });
@@ -725,7 +757,7 @@ async function handleDrafts(req, res, pathname, opts) {
   sendJson(res, 200, { ok: true });
 }
 
-// 公開（#685 段2）：GET /api/publish/preview（書かない）・POST /api/publish（開始。実行中は 409）・GET /api/publish/status（進捗）
+// 公開（#685 段2）：GET /api/publish/preview（書かない）・POST /api/publish（開始。実行中は 409）・GET /api/publish/status（進捗）・POST /api/publish/discard（衝突した仮保存を捨てる。#848）
 async function handlePublish(req, res, pathname, publisher) {
   if (req.method === 'GET' && pathname === '/api/publish/preview') return sendJson(res, 200, await publisher.preview());
   if (req.method === 'GET' && pathname === '/api/publish/status') return sendJson(res, 200, publisher.status());
@@ -733,24 +765,46 @@ async function handlePublish(req, res, pathname, publisher) {
     if (!publisher.start()) return sendJson(res, 409, { messages: ['公開は実行中です'] });
     return sendJson(res, 202, { ok: true });
   }
+  if (req.method === 'POST' && pathname === '/api/publish/discard') {
+    const text = await readBody(req);
+    let body = null;
+    try { body = text === null ? null : JSON.parse(text); } catch { body = null; }
+    const r = await publisher.discard(body);
+    return sendJson(res, r.status, r.body);
+  }
   return sendJson(res, 404, { messages: ['Not Found'] });
 }
 
+// Host・Origin の検査（#846）。DNS rebinding と別サイトからの書き込み・計算の起動を防ぐ。問題の文言か null。
+// Host は 127.0.0.1:<port>／localhost:<port> のみ。GET・HEAD 以外は、Origin があれば自分のオリジンのみ（無ければ通す＝curl・試験用）。
+export function checkRequestOrigin({ method, host, origin }, port) {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (typeof host !== 'string' || !hosts.includes(host.toLowerCase())) return 'Host が不正です';
+  if (method !== 'GET' && method !== 'HEAD' && origin !== undefined && !hosts.some((h) => origin.toLowerCase() === `http://${h}`)) return 'Origin が不正です';
+  return null;
+}
+
 export function createEditorServer(opts = {}) {
-  const publisher = createPublisher({ pubDir: publishDirOf(opts), root: opts.publishRoot || ROOT, run: opts.publishRun });
+  const publisher = createPublisher({ pubDir: publishDirOf(opts), root: opts.publishRoot || ROOT, run: opts.publishRun, backup: (id, raw) => backupLesson(id, raw, backupsDirOf(opts)) });
   return http.createServer((req, res) => {
     const notFound = () => { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not Found'); };
     const pathname = new URL(req.url, 'http://localhost').pathname;
+    const ng = checkRequestOrigin({ method: req.method, host: req.headers.host, origin: req.headers.origin }, req.socket.localPort);
+    if (ng) {
+      if (pathname.startsWith('/api/')) return sendJson(res, 403, { messages: [ng] });
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Forbidden');
+    }
     if (pathname === '/api/publish' || pathname.startsWith('/api/publish/')) {
       handlePublish(req, res, pathname, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
     }
     if (pathname === '/api/lessons' || pathname.startsWith('/api/lessons/')) {
-      handleLessons(req, res, pathname, opts).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
+      handleLessons(req, res, pathname, opts, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
     }
     if (pathname === '/api/index') {
-      handleIndex(req, res, opts).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
+      handleIndex(req, res, opts, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
     }
     if (pathname === '/api/drafts' || pathname.startsWith('/api/drafts/')) {

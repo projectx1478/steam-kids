@@ -277,3 +277,191 @@ test('POST /api/publish: gh 未ログイン／自動マージ無効／衝突で�
     } finally { server.close(); }
   }
 });
+
+// ---- #845 片付けと node_modules の除外 ----
+// fakeRun を包んで一部の応答を差し替える（既存の代役は変えない）。
+function wrapRun(s, over) {
+  const inner = s.fr.run;
+  s.opts.publishRun = async (cmd, args, o) => {
+    const r = await over?.(cmd, args, o);
+    return r === undefined ? inner(cmd, args, o) : r;
+  };
+}
+function seedDrafts(s) {
+  fs.writeFileSync(path.join(s.pub, 'base.json'), JSON.stringify({ base: 'abc1234', at: 'x' }));
+  fs.writeFileSync(path.join(s.pub, 'lessons', 'a.json'), JSON.stringify(face(2)));
+}
+const okTrees = () => ({ base: { 'a.json': face(1) }, main: { 'a.json': face(1) } });
+async function publishOnce(s) {
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  try {
+    await call(server.address().port, 'POST', '/api/publish');
+    return await waitDone(server.address().port);
+  } finally { server.close(); }
+}
+
+test('POST /api/publish: git status に ?? node_modules が出ても変更範囲の確認を通る', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => (cmd === 'git' && args[0] === 'status' ? { stdout: ' M lessons/a.json\n?? node_modules\n', stderr: '' } : undefined));
+  const st = await publishOnce(s);
+  assert.equal(st.ok, true, JSON.stringify(st.error));
+});
+
+test('POST /api/publish: lessons/ 以外の変更（README.md）は従来どおり止める', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => (cmd === 'git' && args[0] === 'status' ? { stdout: ' M lessons/a.json\n M README.md\n?? node_modules\n', stderr: '' } : undefined));
+  const st = await publishOnce(s);
+  assert.equal(st.ok, false);
+  assert.match(st.error.message, /lessons\/ 以外が変わっています/);
+  assert.match(st.error.message, /README\.md/);
+  assert.doesNotMatch(st.error.message, /\?\? node_modules/);
+});
+
+test('POST /api/publish: 成功時も validate:lessons 失敗時も worktree remove → branch -D の順で片付ける', async () => {
+  for (const failValidate of [false, true]) {
+    const s = setupApi(okTrees());
+    seedDrafts(s);
+    if (failValidate) wrapRun(s, (cmd, args) => { if (cmd === 'npm' && args.includes('validate:lessons')) throw Object.assign(new Error('NG'), { stderr: 'NG' }); return undefined; });
+    const st = await publishOnce(s);
+    assert.equal(st.ok, !failValidate);
+    const c = s.fr.calls;
+    const add = c.findIndex((x) => /worktree add/.test(x));
+    const wt = c[add].split(' ')[3];
+    const rm = c.indexOf(`git worktree remove ${wt} --force`);
+    const br = c.findIndex((x) => /^git branch -D editor\/publish-/.test(x));
+    assert.ok(add >= 0 && rm > add && br > rm, c.join('\n'));
+  }
+});
+
+test('POST /api/publish: 片付けの run が失敗しても結果（ok）は変わらずログに残る', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => {
+    if (cmd === 'git' && (args[1] === 'remove' || args[0] === 'branch')) throw Object.assign(new Error('boom'), { stderr: 'boom' });
+    return undefined;
+  });
+  const st = await publishOnce(s);
+  assert.equal(st.ok, true, JSON.stringify(st.error));
+  assert.equal(st.url, 'https://example.invalid/pr/1');
+  assert.ok(st.log.some((l) => /片付けに失敗/.test(l)));
+});
+
+// ---- #848 公開中の保存拒否・自動マージ失敗・仮保存を捨てる ----
+function send(port, method, urlPath, body) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? null : JSON.stringify(body);
+    const req = http.request({ host: '127.0.0.1', port, path: urlPath, method, headers: data ? { 'Content-Type': 'application/json' } : {} }, (res) => {
+      let s = '';
+      res.on('data', (c) => { s += c; });
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(s) }));
+    });
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+const lessonsOk = (s) => {
+  fs.mkdirSync(s.opts.lessonsDir, { recursive: true });
+  fs.writeFileSync(path.join(s.opts.lessonsDir, 'a.json'), JSON.stringify(face(1)));
+  fs.writeFileSync(path.join(s.opts.lessonsDir, 'index.json'), JSON.stringify(idx([unit({ lessonIds: ['a'] })])));
+};
+
+test('公開中は PUT /api/lessons/:id・PUT /api/index を 409 で断る', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  lessonsOk(s);
+  wrapRun(s, async (cmd, args) => { if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') await gate; return undefined; });
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  const port = server.address().port;
+  try {
+    await send(port, 'POST', '/api/publish');
+    for (let i = 0; i < 100 && !s.fr.calls.some((c) => /worktree add/.test(c)); i++) await new Promise((r) => setTimeout(r, 10));
+    const a = await send(port, 'PUT', '/api/lessons/a', [{ type: 'x' }]);
+    const b = await send(port, 'PUT', '/api/index', idx([unit()]));
+    assert.equal(a.status, 409);
+    assert.equal(b.status, 409);
+    assert.match(a.json.messages[0], /公開中は保存できません/);
+    release();
+    await waitDone(port);
+  } finally { release(); server.close(); }
+});
+
+test('自動マージの予約だけ失敗→PR の URL を出し、仮保存を片付け、再実行で PR を作らない', async () => {
+  const s = setupApi({ base: { 'a.json': face(1), 'index.json': idx([unit()]) }, main: { 'a.json': face(1), 'index.json': idx([unit()]) } });
+  seedDrafts(s);
+  fs.writeFileSync(path.join(s.pub, 'index.json'), JSON.stringify(idx([unit({ title: 'U1改' })])));
+  wrapRun(s, (cmd, args) => { if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'merge') throw Object.assign(new Error('nope'), { stderr: 'nope' }); return undefined; });
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  const port = server.address().port;
+  try {
+    await send(port, 'POST', '/api/publish');
+    const st = await waitDone(port);
+    assert.equal(st.ok, false);
+    assert.equal(st.url, 'https://example.invalid/pr/1');
+    assert.equal(st.error.stage, '自動マージの予約');
+    assert.match(st.error.message, /GitHub で PR をマージしてください（https:\/\/example\.invalid\/pr\/1）/);
+    assert.equal(st.error.summary, '自動マージの予約で止まりました（PRはできています）');
+    for (const f of ['index.json', 'base.json', path.join('lessons', 'a.json')]) assert.equal(fs.existsSync(path.join(s.pub, f)), false, f);
+    assert.ok(s.fr.calls.some((c) => /^git worktree remove .* --force$/.test(c)));
+    await send(port, 'POST', '/api/publish');
+    const st2 = await waitDone(port);
+    assert.equal(st2.ok, false);
+    assert.equal(s.fr.calls.filter((c) => /^gh pr create/.test(c)).length, 1);
+  } finally { server.close(); }
+});
+
+test('POST /api/publish/discard: 1件捨てる（退避あり・最後の1件で base.json も消える）／all／400／404／公開中 409', async () => {
+  const s = setupApi(okTrees());
+  fs.writeFileSync(path.join(s.pub, 'base.json'), JSON.stringify({ base: 'abc1234', at: 'x' }));
+  fs.writeFileSync(path.join(s.pub, 'lessons', 'a.json'), JSON.stringify(face(2)));
+  fs.writeFileSync(path.join(s.pub, 'lessons', 'b.json'), JSON.stringify({ lessonId: 'b', steps: [2] }));
+  fs.writeFileSync(path.join(s.pub, 'index.json'), JSON.stringify(idx([unit()])));
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  const port = server.address().port;
+  try {
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: '../x.json' })).status, 400);
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: 'A.json' })).status, 400);
+    assert.equal((await send(port, 'POST', '/api/publish/discard', {})).status, 400);
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: 'zzz.json' })).status, 404);
+    const r = await send(port, 'POST', '/api/publish/discard', { file: 'a.json' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true, removed: ['a.json'] });
+    assert.equal(fs.existsSync(path.join(s.pub, 'lessons', 'a.json')), false);
+    assert.ok(fs.readdirSync(s.opts.backupsDir).some((f) => /^a-\d{8}-\d{6}\.json$/.test(f)));
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: 'index.json' })).status, 200);
+    assert.ok(fs.readdirSync(s.opts.backupsDir).some((f) => /^index-/.test(f)));
+    assert.equal(fs.existsSync(path.join(s.pub, 'base.json')), true); // b.json が残っている
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: 'b.json' })).status, 200);
+    assert.equal(fs.existsSync(path.join(s.pub, 'base.json')), false);
+    // all
+    fs.writeFileSync(path.join(s.pub, 'base.json'), JSON.stringify({ base: 'abc1234', at: 'x' }));
+    fs.writeFileSync(path.join(s.pub, 'lessons', 'a.json'), JSON.stringify(face(2)));
+    fs.writeFileSync(path.join(s.pub, 'index.json'), JSON.stringify(idx([unit()])));
+    const all = await send(port, 'POST', '/api/publish/discard', { all: true });
+    assert.equal(all.status, 200);
+    assert.deepEqual(all.json.removed.sort(), ['a.json', 'index.json']);
+    assert.deepEqual(fs.readdirSync(s.pub).filter((f) => f !== 'lessons'), []);
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { all: true })).status, 404);
+  } finally { server.close(); }
+});
+
+test('POST /api/publish/discard: 公開中は 409', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, async (cmd, args) => { if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') await gate; return undefined; });
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  const port = server.address().port;
+  try {
+    await send(port, 'POST', '/api/publish');
+    for (let i = 0; i < 100 && !s.fr.calls.some((c) => /worktree add/.test(c)); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal((await send(port, 'POST', '/api/publish/discard', { file: 'a.json' })).status, 409);
+    assert.equal(fs.existsSync(path.join(s.pub, 'lessons', 'a.json')), true);
+    release();
+    await waitDone(port);
+  } finally { release(); server.close(); }
+});

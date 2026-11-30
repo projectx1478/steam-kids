@@ -4,7 +4,7 @@ import { EMPTY_SPEC, CELL_PX_DEFAULT, EDITOR_MAX_SIZE, ANALYZE_DEBOUNCE_MS, clam
 
 import { GIMMICKS } from '/js/gimmicks/index.js';
 import { markGatePassedToday } from '/js/gate-date.js';
-import { openLayoutPanel } from './layout-panel.js';
+import { openLayoutPanel, layoutHasUnsaved } from './layout-panel.js';
 import './publish-panel.js';
 import { buildPalette, iconSpec } from './palette.js';
 import { isDragKey, lineCells, dragBegin, dragStep, dragEnd, dragCancel, createState, setCellPx as setStateCellPx, setGrid, shrinkLoss, place, erase, move, toggleTarget, togglePaint, setSwitchColor, setSwitchMode, setSwitchGroup, setTargetInitial, setMaxPauses, setKeyColor, setDoorColor, setKeyMode, setWaterMode, setPeriodicPeriod, PERIODIC_PERIODS, WATER_MODES, SWITCH_COLORS, KEY_COLORS, KEY_MODES, undo, redo, canUndo, canRedo, nextGeneration, shouldApplyResult, createLessonState, selectStep, loadSpec, moveStep, replaceStep, removeStep, duplicateStep, pinStep, duplicateBoards, hasBoard, addDraftStep, explainSaveNg, addTutorialStep, setStepText, setTutorialScript, tutorialReach } from './editor-state.js';
@@ -304,6 +304,7 @@ const metricsEl = document.createElement('div');
 metricsEl.id = 'metrics';
 statusEl.after(metricsEl);
 let analyzeTimer = null;
+let analyzeCtl = null; // 前の判定の AbortController。新しい判定を送るとき中断する（#847）
 
 function showMetrics(lines) {
   metricsEl.replaceChildren(...lines.map((t) => {
@@ -315,7 +316,11 @@ function showMetrics(lines) {
 
 async function analyzeNow() {
   const gen = nextGeneration(state);
-  const post = (url, payload) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  if (analyzeCtl) analyzeCtl.abort();
+  const ctl = new AbortController();
+  analyzeCtl = ctl;
+  const post = (url, payload) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctl.signal });
+  const aborted = (e) => e && e.name === 'AbortError';
   const wait = () => [
     ...[...pendingSwitches(state.spec), ...pendingGroupSwitches(state.spec)].map((p) => `接続待ち: スイッチ (${p.x},${p.y}) に壁がつながっていない`),
     ...pendingKeys(state.spec).map((p) => `接続待ち: ${p.kind === 'keys' ? 'かぎ' : 'ドア'} (${p.x},${p.y}) に同じ色の${p.kind === 'keys' ? 'ドア' : 'かぎ'}が無い`),
@@ -333,14 +338,14 @@ async function analyzeNow() {
       const body = await res.json();
       analyzeLines = res.ok ? formatMetrics(body) : ['未判定', ...(body.messages || []).map((m) => `! ${m}`)];
     })
-    .catch(() => { analyzeLines = ['未判定（判定サーバーに接続できません）']; })
+    .catch((e) => { if (!aborted(e)) analyzeLines = ['未判定（判定サーバーに接続できません）']; })
     .then(show);
   const kangae = post('/api/kangae', { spec: state.spec })
     .then(async (res) => {
       const body = await res.json();
       kangaeLines = res.ok ? formatKangae(body) : ['考えどころ: 未判定', ...(body.messages || []).map((m) => `! ${m}`)];
     })
-    .catch(() => { kangaeLines = ['考えどころ: 未判定（判定サーバーに接続できません）']; })
+    .catch((e) => { if (!aborted(e)) kangaeLines = ['考えどころ: 未判定（判定サーバーに接続できません）']; })
     .then(show);
   await Promise.all([analyze, kangae]);
 }
@@ -608,6 +613,11 @@ function lessonResult(result) {
 function boardDirty() {
   return lesson && lesson.selected !== null && JSON.stringify(state.spec) !== JSON.stringify(lesson.steps[lesson.selected]);
 }
+
+// 保存していない変更（レッスン・置き換えていない盤・配置パネル）があるまま閉じる・再読み込みするとき、ブラウザの確認を出す（#849）
+window.addEventListener('beforeunload', (e) => {
+  if (lessonDirty || boardDirty() || layoutHasUnsaved()) { e.preventDefault(); e.returnValue = ''; }
+});
 
 function chooseStep(i) {
   if (boardDirty() && !window.confirm('盤面の編集が置き換えられていません。捨てて別の面を開きますか？')) return;

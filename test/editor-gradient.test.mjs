@@ -113,3 +113,13 @@ test('POST /api/analyze: レッスンID＋位置で勾配を返す。不正は 4
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('勾配: 同じ steps で2回呼んでも結果が同じ（前後の最短手数の記憶を使っても変わらない。#847）', () => {
+  const steps = [line(3), line(4), line(6)];
+  const a = run(steps, 1, 4);
+  const b = run(steps, 1, 4);
+  assert.deepEqual(b, a);
+  const bad = [line(8), line(4), line(9)];
+  assert.deepEqual(run(bad, 1, 4), run(bad, 1, 4));
+  assert.ok(run(bad, 1, 4).messages.length > 0);
+});
