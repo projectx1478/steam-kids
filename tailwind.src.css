@@ -2289,3 +2289,24 @@ html[data-sk-motion='reduce'] .uf-cell.uf-wrong {
 html[data-sk-text='large'] {
   font-size: 125%;
 }
+/* 低い横向き画面（高さ430px以下。844×390 など）で文字125%のとき、intro がはみ出さないようにする（Issue #822）。
+   大きくするのは問い文と命令列だけにし、進み具合の点の列（48px）と #stage の上下の余白（12px）は 100% と同じ px に留める。
+   下端バーは #stage の余白を負マージンで相殺しているので、同じ値に合わせる。 */
+@media (orientation: landscape) and (max-height: 430px) {
+  html[data-sk-text='large'] #stage {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  html[data-sk-text='large'] #stage > .sk-bottom-bar {
+    bottom: -12px;
+    margin-bottom: -12px;
+  }
+  html[data-sk-text='large'] .step-roadmap {
+    margin-bottom: 8px;
+  }
+  html[data-sk-text='large'] .step-roadmap > .step-dot.w-12 {
+    width: 48px;
+    height: 48px;
+    font-size: 16px;
+  }
+}

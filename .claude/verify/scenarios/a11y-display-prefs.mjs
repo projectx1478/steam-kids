@@ -8,6 +8,9 @@ const VIEWPORTS = [
   { width: 360, height: 640 },
 ];
 const LESSONS = ['cmd-01-susumu', 'cmd-02-mijikaku', 'cmd-03-naosu', 'donguri-01-hirou', 'donguri-02-mawarimichi'];
+// 低い横向き（844×390）・125% で intro だけを見るレッスン（#822。teko-01 は 100% でもはみ出すため別扱い）。
+const LOW_LANDSCAPE = { width: 844, height: 390 };
+const LOW_LANDSCAPE_INTROS = ['donguri-01-hirou', 'switch-03-suicchi-kagi'];
 // 命令列のある intro（#821）。チップが出た後（「よーい…」1000ms の後）も収まるかを見る。play までは進まない。
 const QUEUE_INTROS = ['cmd-01-susumu', 'cmd-01-susumu-long', 'cmd-02-mijikaku', 'cmd-03-naosu', 'cmd-04-kurikaeshi', 'cmd-05-kurikaeshi-donguri', 'cmd-07-moshi', 'cmd-08-yomu'];
 
@@ -150,5 +153,17 @@ export default async function run({ page, check }) {
     await page.setViewportSize(vp);
     for (const id of LESSONS) await runLesson(page, check, id, `${vp.width}x${vp.height}@大`);
     for (const id of QUEUE_INTROS) await checkQueueIntro(page, check, id, `${vp.width}x${vp.height}@大`);
+  }
+  // 低い横向き・125% の intro（#822）
+  await page.setViewportSize(LOW_LANDSCAPE);
+  const low = `${LOW_LANDSCAPE.width}x${LOW_LANDSCAPE.height}@大`;
+  for (const id of QUEUE_INTROS) await checkQueueIntro(page, check, id, low);
+  for (const id of LOW_LANDSCAPE_INTROS) {
+    await page.goto(`/index.html?lesson=${id}`);
+    await resetTutorialFlags(page);
+    await page.goto(`/index.html?lesson=${id}`);
+    await page.waitForSelector('[data-action="start"]');
+    await page.waitForTimeout(1800);
+    await check(`${low} ${id} intro: 縦横スクロール無し`, () => noScroll(page));
   }
 }
