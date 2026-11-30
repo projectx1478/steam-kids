@@ -8,7 +8,7 @@
     {
       "stepId": "s1",
       "kind": "intro",
-      "text": "はこの なかを ぜんぶ くりかえす",
+      "text": "はこの なかは どうなる？",
       "demo": {
         "grid": {
           "cols": 4,
