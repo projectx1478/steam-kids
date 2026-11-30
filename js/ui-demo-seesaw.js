@@ -52,11 +52,8 @@ export function createSeesawDemoDriver(boardWrap, demo) {
     cancel();
     boardWrap.innerHTML = seesawBoardHtml(spec, { movers });
     const svg = boardWrap.querySelector('svg');
-    const lowHeight = window.matchMedia?.('(max-height: 479px)').matches;
-    // 横向きのスマホ（高さ430px以下）は、文字の大きさにかかわらず intro がはみ出さない高さにする（Issue #843）。
-    const lowLandscape = window.matchMedia?.('(orientation: landscape) and (max-height: 430px)').matches;
+    // 高さの上限は CSS（tailwind.src.css の [data-demo='seesaw'] svg）。画面を回しても効くようにメディアクエリで切り替える（Issue #843）。
     svg.style.height = 'auto';
-    svg.style.maxHeight = lowLandscape ? '120px' : lowHeight ? '200px' : '232px';
     const slot = svg.querySelector('[data-mover-slot]');
     els = {
       svg,

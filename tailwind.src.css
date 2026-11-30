@@ -2313,3 +2313,19 @@ html[data-sk-text='large'] {
     font-size: 16px;
   }
 }
+
+/* intro のシーソーデモの絵の高さの上限（Issue #679・#843）。画面を回しても効くように CSS で切り替える。
+   横向きのスマホ（高さ430px以下）は、文字の大きさにかかわらず intro がはみ出さない 120px。 */
+[data-demo='seesaw'] svg {
+  max-height: 232px;
+}
+@media (max-height: 479px) {
+  [data-demo='seesaw'] svg {
+    max-height: 200px;
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  [data-demo='seesaw'] svg {
+    max-height: 120px;
+  }
+}
