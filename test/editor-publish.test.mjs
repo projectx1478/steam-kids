@@ -277,3 +277,73 @@ test('POST /api/publish: gh 未ログイン／自動マージ無効／衝突で�
     } finally { server.close(); }
   }
 });
+
+// ---- #845 片付けと node_modules の除外 ----
+// fakeRun を包んで一部の応答を差し替える（既存の代役は変えない）。
+function wrapRun(s, over) {
+  const inner = s.fr.run;
+  s.opts.publishRun = async (cmd, args, o) => {
+    const r = await over?.(cmd, args, o);
+    return r === undefined ? inner(cmd, args, o) : r;
+  };
+}
+function seedDrafts(s) {
+  fs.writeFileSync(path.join(s.pub, 'base.json'), JSON.stringify({ base: 'abc1234', at: 'x' }));
+  fs.writeFileSync(path.join(s.pub, 'lessons', 'a.json'), JSON.stringify(face(2)));
+}
+const okTrees = () => ({ base: { 'a.json': face(1) }, main: { 'a.json': face(1) } });
+async function publishOnce(s) {
+  const server = await startEditorServer({ port: 0, ...s.opts });
+  try {
+    await call(server.address().port, 'POST', '/api/publish');
+    return await waitDone(server.address().port);
+  } finally { server.close(); }
+}
+
+test('POST /api/publish: git status に ?? node_modules が出ても変更範囲の確認を通る', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => (cmd === 'git' && args[0] === 'status' ? { stdout: ' M lessons/a.json\n?? node_modules\n', stderr: '' } : undefined));
+  const st = await publishOnce(s);
+  assert.equal(st.ok, true, JSON.stringify(st.error));
+});
+
+test('POST /api/publish: lessons/ 以外の変更（README.md）は従来どおり止める', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => (cmd === 'git' && args[0] === 'status' ? { stdout: ' M lessons/a.json\n M README.md\n?? node_modules\n', stderr: '' } : undefined));
+  const st = await publishOnce(s);
+  assert.equal(st.ok, false);
+  assert.match(st.error.message, /lessons\/ 以外が変わっています/);
+  assert.match(st.error.message, /README\.md/);
+  assert.doesNotMatch(st.error.message, /\?\? node_modules/);
+});
+
+test('POST /api/publish: 成功時も validate:lessons 失敗時も worktree remove → branch -D の順で片付ける', async () => {
+  for (const failValidate of [false, true]) {
+    const s = setupApi(okTrees());
+    seedDrafts(s);
+    if (failValidate) wrapRun(s, (cmd, args) => { if (cmd === 'npm' && args.includes('validate:lessons')) throw Object.assign(new Error('NG'), { stderr: 'NG' }); return undefined; });
+    const st = await publishOnce(s);
+    assert.equal(st.ok, !failValidate);
+    const c = s.fr.calls;
+    const add = c.findIndex((x) => /worktree add/.test(x));
+    const wt = c[add].split(' ')[3];
+    const rm = c.indexOf(`git worktree remove ${wt} --force`);
+    const br = c.findIndex((x) => /^git branch -D editor\/publish-/.test(x));
+    assert.ok(add >= 0 && rm > add && br > rm, c.join('\n'));
+  }
+});
+
+test('POST /api/publish: 片付けの run が失敗しても結果（ok）は変わらずログに残る', async () => {
+  const s = setupApi(okTrees());
+  seedDrafts(s);
+  wrapRun(s, (cmd, args) => {
+    if (cmd === 'git' && (args[1] === 'remove' || args[0] === 'branch')) throw Object.assign(new Error('boom'), { stderr: 'boom' });
+    return undefined;
+  });
+  const st = await publishOnce(s);
+  assert.equal(st.ok, true, JSON.stringify(st.error));
+  assert.equal(st.url, 'https://example.invalid/pr/1');
+  assert.ok(st.log.some((l) => /片付けに失敗/.test(l)));
+});

@@ -204,6 +204,7 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
     const step = (s) => { stage = s; note(s); };
     const fail = (msg) => Object.assign(new Error(msg), { stage });
     let wt = null;
+    let branch = null;
     try {
       step('前提の確認');
       try { await run('gh', ['auth', 'status'], { cwd: root }); } catch { throw fail(MSG_NOT_LOGGED_IN); }
@@ -216,7 +217,7 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
       if (!pv.publishable) throw fail(pv.messages.join(' / ') || MSG_NO_CHANGE);
 
       const stamp = stampOf(now());
-      const branch = `editor/publish-${stamp}`;
+      branch = `editor/publish-${stamp}`;
       wt = path.join(root, '.worktrees', `editor-publish-${stamp}`);
       step('worktree の作成');
       try { await git(['worktree', 'add', wt, '-b', branch, 'origin/main']); } catch (e) { wt = null; throw fail(`worktree を作れませんでした（${tail(e)}）`); }
@@ -238,7 +239,8 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
 
       step('変更範囲の確認');
       const st = (await git(['status', '--porcelain'], keep)).stdout.split('\n').filter(Boolean);
-      const bad = st.filter((l) => !l.slice(3).replace(/^"/, '').startsWith('lessons/'));
+      // node_modules のシンボリックリンクは .gitignore（node_modules/）に合わず `?? node_modules` と出るので除く（#845）
+      const bad = st.filter((l) => !/^\?\? "?node_modules\/?"?$/.test(l) && !l.slice(3).replace(/^"/, '').startsWith('lessons/'));
       if (bad.length > 0) throw fail(`lessons/ 以外が変わっています（${bad.join(', ')}）`);
 
       const npm = (script) => (process.platform === 'win32' ? run('cmd', ['/c', 'npm', 'run', script], { cwd: keep, timeout: 420_000 }) : run('npm', ['run', script], { cwd: keep, timeout: 420_000 }));
@@ -284,7 +286,22 @@ export function createPublisher({ pubDir, root, run = defaultRun, now = () => ne
       state.ok = false;
       state.error = { stage: e.stage || stage, message: e.message, summary: `${e.stage || stage}で止まりました（仮保存は残っています）` };
       note(state.error.summary);
+    } finally {
+      if (wt) await cleanupWorktree(wt, branch);
     }
+  }
+
+  // 公開用 worktree とローカルブランチを片付ける（#845）。失敗しても公開の結果は変えず、ログに1行足すだけ。
+  async function cleanupWorktree(dir, branch) {
+    const warn = (what, e) => note(`片付けに失敗しました（${what}: ${tail(e).split('\n')[0]}）`);
+    try {
+      const link = path.join(dir, 'node_modules');
+      let isLink = false;
+      try { isLink = (await fs.promises.lstat(link)).isSymbolicLink(); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      if (isLink) await fs.promises.unlink(link);
+    } catch (e) { warn('node_modules のリンク', e); }
+    try { await run('git', ['worktree', 'remove', dir, '--force'], { cwd: root }); } catch (e) { warn('worktree remove', e); }
+    if (branch) { try { await run('git', ['branch', '-D', branch], { cwd: root }); } catch (e) { warn('branch -D', e); } }
   }
 
   function start() {
