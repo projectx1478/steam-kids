@@ -745,11 +745,26 @@ async function handlePublish(req, res, pathname, publisher) {
   return sendJson(res, 404, { messages: ['Not Found'] });
 }
 
+// Host・Origin の検査（#846）。DNS rebinding と別サイトからの書き込み・計算の起動を防ぐ。問題の文言か null。
+// Host は 127.0.0.1:<port>／localhost:<port> のみ。GET・HEAD 以外は、Origin があれば自分のオリジンのみ（無ければ通す＝curl・試験用）。
+export function checkRequestOrigin({ method, host, origin }, port) {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (typeof host !== 'string' || !hosts.includes(host.toLowerCase())) return 'Host が不正です';
+  if (method !== 'GET' && method !== 'HEAD' && origin !== undefined && !hosts.some((h) => origin.toLowerCase() === `http://${h}`)) return 'Origin が不正です';
+  return null;
+}
+
 export function createEditorServer(opts = {}) {
   const publisher = createPublisher({ pubDir: publishDirOf(opts), root: opts.publishRoot || ROOT, run: opts.publishRun, backup: (id, raw) => backupLesson(id, raw, backupsDirOf(opts)) });
   return http.createServer((req, res) => {
     const notFound = () => { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not Found'); };
     const pathname = new URL(req.url, 'http://localhost').pathname;
+    const ng = checkRequestOrigin({ method: req.method, host: req.headers.host, origin: req.headers.origin }, req.socket.localPort);
+    if (ng) {
+      if (pathname.startsWith('/api/')) return sendJson(res, 403, { messages: [ng] });
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Forbidden');
+    }
     if (pathname === '/api/publish' || pathname.startsWith('/api/publish/')) {
       handlePublish(req, res, pathname, publisher).catch(() => sendJson(res, 500, { messages: ['内部エラー'] }));
       return;
