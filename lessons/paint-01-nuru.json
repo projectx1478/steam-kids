@@ -3,7 +3,7 @@
   "unitId": "donguri",
   "title": "いろぬり",
   "type": "grid-runtime",
-  "estimatedMinutes": 5,
+  "estimatedMinutes": 8,
   "steps": [
     {
       "stepId": "s1",
@@ -20,6 +20,8 @@
     },
     {
       "stepId": "p1",
+      "role": "deau",
+      "note": "気づく：とおった マスに いろが つく／素直：ゴールへ まっすぐ いって ぬりのこす",
       "kind": "play",
       "text": "みほんと おなじに しよう",
       "grid": { "cols": 4, "rows": 4 },
@@ -33,6 +35,8 @@
     },
     {
       "stepId": "p2",
+      "role": "deau",
+      "note": "気づく：いった みちを もどって ぬる／素直：ひとつの えだだけ ぬって ゴールへ いく",
       "kind": "play",
       "text": "みほんと おなじに しよう",
       "grid": { "cols": 5, "rows": 5 },
@@ -46,6 +50,8 @@
     },
     {
       "stepId": "p3",
+      "role": "tsukau",
+      "note": "気づく：ぐるりと まわって ぬる／素直：ちかい みちで ゴールへ いって ぬりのこす",
       "kind": "play",
       "text": "みほんと おなじに しよう",
       "grid": { "cols": 6, "rows": 6 },
@@ -60,6 +66,81 @@
       "allowedCommands": ["up", "down", "left", "right"],
       "solution": ["right", "right", "right", "down", "down", "left", "left", "left", "up", "down", "right", "right"],
       "maxCommands": 12
+    },
+    {
+      "stepId": "p4",
+      "kind": "play",
+      "text": "みほんと おなじに しよう",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 0, "y": 1 },
+      "goal": { "x": 2, "y": 4 },
+      "walls": [{ "x": 1, "y": 2 }, { "x": 3, "y": 2 }, { "x": 3, "y": 3 }],
+      "paint": [{ "x": 0, "y": 1 }, { "x": 1, "y": 1 }, { "x": 2, "y": 1 }, { "x": 3, "y": 1 }, { "x": 4, "y": 1 }, { "x": 2, "y": 2 }, { "x": 4, "y": 2 }, { "x": 2, "y": 3 }, { "x": 4, "y": 3 }, { "x": 2, "y": 4 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "right", "right", "right", "down", "down", "up", "up", "left", "left", "down", "down", "down"],
+      "maxCommands": 13,
+      "role": "tsukau",
+      "note": "気づく：かべが あっても ぬる みちは おなじ／素直：ゴールへ さきに いって ぬりのこす"
+    },
+    {
+      "stepId": "p5",
+      "kind": "play",
+      "text": "みほんと おなじに しよう",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 0, "y": 2 },
+      "goal": { "x": 5, "y": 2 },
+      "walls": [],
+      "paint": [{ "x": 2, "y": 0 }, { "x": 2, "y": 1 }, { "x": 0, "y": 2 }, { "x": 1, "y": 2 }, { "x": 2, "y": 2 }, { "x": 3, "y": 2 }, { "x": 4, "y": 2 }, { "x": 5, "y": 2 }, { "x": 4, "y": 3 }, { "x": 4, "y": 4 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "right", "up", "up", "down", "down", "right", "right", "down", "down", "up", "up", "right"],
+      "maxCommands": 13,
+      "role": "hineru",
+      "note": "気づく：いきどまりの えだは ぬって もどる／素直：ゴールへ まっすぐ いって えだを ぬりのこす"
+    },
+    {
+      "stepId": "p6",
+      "kind": "play",
+      "text": "みほんと おなじに しよう",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 3, "y": 0 },
+      "goal": { "x": 3, "y": 2 },
+      "walls": [{ "x": 2, "y": 1 }, { "x": 2, "y": 3 }],
+      "paint": [{ "x": 1, "y": 0 }, { "x": 2, "y": 0 }, { "x": 3, "y": 0 }, { "x": 1, "y": 1 }, { "x": 1, "y": 2 }, { "x": 2, "y": 2 }, { "x": 3, "y": 2 }, { "x": 1, "y": 3 }, { "x": 1, "y": 4 }, { "x": 2, "y": 4 }, { "x": 3, "y": 4 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["left", "left", "down", "down", "down", "down", "right", "right", "left", "left", "up", "up", "right", "right"],
+      "maxCommands": 14,
+      "role": "hineru",
+      "note": "気づく：ゴールの えだから ぎゃくに たどる／素直：ちかい えだから ぬって ゴールで おわる"
+    },
+    {
+      "stepId": "p7",
+      "kind": "play",
+      "text": "みほんと おなじに しよう",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 2, "y": 3 },
+      "goal": { "x": 0, "y": 3 },
+      "walls": [{ "x": 1, "y": 4 }],
+      "paint": [{ "x": 5, "y": 1 }, { "x": 5, "y": 2 }, { "x": 0, "y": 3 }, { "x": 1, "y": 3 }, { "x": 2, "y": 3 }, { "x": 3, "y": 3 }, { "x": 4, "y": 3 }, { "x": 5, "y": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "right", "right", "up", "up", "down", "down", "left", "left", "left", "left", "left"],
+      "maxCommands": 12,
+      "role": "mazeru",
+      "note": "気づく：とおい えだを さきに ぬる／素直：ちかい ゴールの えだから いって ぬりのこす"
+    },
+    {
+      "stepId": "p8",
+      "kind": "play",
+      "text": "みほんと おなじに しよう",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 2, "y": 4 },
+      "goal": { "x": 2, "y": 2 },
+      "walls": [],
+      "paint": [{ "x": 2, "y": 0 }, { "x": 2, "y": 1 }, { "x": 0, "y": 2 }, { "x": 1, "y": 2 }, { "x": 2, "y": 2 }, { "x": 3, "y": 2 }, { "x": 4, "y": 2 }, { "x": 2, "y": 3 }, { "x": 2, "y": 4 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["up", "up", "up", "up", "down", "down", "left", "left", "right", "right", "right", "right", "left", "left"],
+      "maxCommands": 14,
+      "role": "hiraku",
+      "note": "気づく：どの えだから ぬっても いける／素直：ひとつの じゅんばんだけ さがす"
     },
     { "stepId": "s2", "kind": "summary", "text": "とおった マスに いろが ついたよ" }
   ]

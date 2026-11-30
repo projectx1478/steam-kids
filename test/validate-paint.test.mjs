@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const base = JSON.parse(readFileSync('lessons/paint-01-nuru.json', 'utf-8'));
+const base = JSON.parse(readFileSync('test/fixtures/paint-01-base.json', 'utf-8'));
 
 function validate(mutate) {
   const lesson = JSON.parse(JSON.stringify(base));
