@@ -298,7 +298,8 @@ export function isRunCleared(result) {
 // とjs/ui-summary.js（できたことの「いちばん みじかい めいれい」判定）の双方が使う
 // （Issue #91でvalidate-lessons.mjsから移設。Issue #123でitemMaskAt直書きを一般化）。
 // statsを渡すと、返す時点の訪問済み状態数をstats.visitedに入れる（tools/analyze-board.mjs用。結果は不変）。
-export function shortestSteps(rawSpec, stats) {
+// commandsは探索に使う向き（省略時は上下左右）。向きを絞った面は allowedDirections(step) を渡す（#818）。
+export function shortestSteps(rawSpec, stats, commands = COMMANDS) {
   const spec = boardSpec(rawSpec);
   const key = (p, states) => `${p.x},${p.y}|${gimmicksKey(states)}`;
   const move = makeMover(spec);
@@ -311,7 +312,7 @@ export function shortestSteps(rawSpec, stats) {
       if (stats) stats.visited = seen.size;
       return cur.dist;
     }
-    for (const cmd of COMMANDS) {
+    for (const cmd of commands) {
       const { steps, bumped, after } = move(cur.pos, cmd, cur.states);
       if (bumped || steps.length === 0) continue;
       const { pos: next } = steps[steps.length - 1];
@@ -365,11 +366,17 @@ export function shortestChips(rawSpec) {
   return best;
 }
 
+// stepのallowedCommandsのうち向き（上下左右）だけを返す。指定なし・向きが1つも無いときは上下左右（#818）。
+export function allowedDirections(step) {
+  const list = Array.isArray(step?.allowedCommands) ? COMMANDS.filter((c) => step.allowedCommands.includes(c)) : COMMANDS;
+  return list.length > 0 ? list : COMMANDS;
+}
+
 // ステージ(step)の最短手数。groupRepeatsはチップ数、それ以外は手数。repeatBox・到達不能など算出できなければundefined（Issue #491）。
 export function shortestOfStep(step) {
   if (!step || step.repeatBox || step.condBlock) return undefined;
   const spec = boardSpec(step);
-  const n = step.groupRepeats ? shortestChips(spec) : shortestSteps(spec);
+  const n = step.groupRepeats ? shortestChips(spec) : shortestSteps(spec, undefined, allowedDirections(step));
   return Number.isFinite(n) ? n : undefined;
 }
 
