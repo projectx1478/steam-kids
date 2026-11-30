@@ -36,6 +36,8 @@
     },
     {
       "stepId": "p1",
+      "role": "deau",
+      "note": "気づく：やじるしの かずだけ すすむ／素直：ひとつずつ ためして ゴールへ いく",
       "kind": "play",
       "grid": { "cols": 3, "rows": 3 },
       "start": { "x": 2, "y": 2 },
@@ -47,6 +49,8 @@
     },
     {
       "stepId": "p2",
+      "role": "deau",
+      "note": "気づく：かべを よけて すすむ／素直：まっすぐ いって かべに ぶつかる",
       "kind": "play",
       "grid": { "cols": 4, "rows": 4 },
       "start": { "x": 0, "y": 3 },
@@ -58,6 +62,8 @@
     },
     {
       "stepId": "p3",
+      "role": "deau",
+      "note": "気づく：かべの すきまを とおる／素直：ゴールへ まっすぐ いって かべに ぶつかる",
       "kind": "play",
       "grid": { "cols": 5, "rows": 5 },
       "start": { "x": 0, "y": 4 },
@@ -74,6 +80,8 @@
     },
     {
       "stepId": "p4",
+      "role": "tsukau",
+      "note": "気づく：ながい みちも じゅんばんに ならべる／素直：みじかい ほうへ いって かべに ぶつかる",
       "kind": "play",
       "grid": { "cols": 5, "rows": 5 },
       "start": { "x": 0, "y": 4 },
@@ -93,21 +101,8 @@
     },
     {
       "stepId": "p5",
-      "kind": "play",
-      "grid": { "cols": 6, "rows": 6 },
-      "start": { "x": 0, "y": 5 },
-      "goal": { "x": 4, "y": 0 },
-      "walls": [
-        { "x": 1, "y": 3 },
-        { "x": 2, "y": 2 },
-        { "x": 3, "y": 1 }
-      ],
-      "allowedCommands": ["up", "down", "left", "right"],
-      "solution": ["up", "up", "up", "up", "up", "right", "right", "right", "right"],
-      "maxCommands": 11
-    },
-    {
-      "stepId": "p6",
+      "role": "tsukau",
+      "note": "気づく：かべの きれめまで まっすぐ すすむ／素直：とちゅうで まがって かべに ぶつかる",
       "kind": "play",
       "grid": { "cols": 6, "rows": 6 },
       "start": { "x": 0, "y": 5 },
@@ -126,7 +121,9 @@
       "maxCommands": 12
     },
     {
-      "stepId": "p7",
+      "stepId": "p6",
+      "role": "tsukau",
+      "note": "気づく：かいだんは ふたつの むきを かわりばんこ／素直：おなじ むきを つづけて かべに ぶつかる",
       "kind": "play",
       "grid": { "cols": 6, "rows": 6 },
       "start": { "x": 5, "y": 5 },
@@ -147,31 +144,59 @@
       "maxCommands": 12
     },
     {
-      "stepId": "p8",
+      "stepId": "p7",
+      "role": "hineru",
+      "note": "気づく：ゴールの いりぐちから ぎゃくに たどる／素直：ゴールの ほうへ まっすぐ いって いきどまり",
       "kind": "play",
       "grid": { "cols": 6, "rows": 6 },
-      "start": { "x": 0, "y": 0 },
-      "goal": { "x": 5, "y": 5 },
+      "start": { "x": 0, "y": 5 },
+      "goal": { "x": 5, "y": 0 },
       "walls": [
-        { "x": 2, "y": 0 },
-        { "x": 3, "y": 1 },
-        { "x": 4, "y": 2 },
-        { "x": 5, "y": 3 },
+        { "x": 0, "y": 0 },
+        { "x": 1, "y": 0 },
         { "x": 0, "y": 1 },
-        { "x": 1, "y": 2 },
-        { "x": 2, "y": 3 },
-        { "x": 3, "y": 4 },
-        { "x": 4, "y": 5 },
-        { "x": 3, "y": 0 },
+        { "x": 1, "y": 1 },
+        { "x": 3, "y": 1 },
         { "x": 4, "y": 1 },
-        { "x": 5, "y": 2 },
-        { "x": 0, "y": 2 },
+        { "x": 5, "y": 1 },
+        { "x": 1, "y": 2 },
+        { "x": 3, "y": 2 },
         { "x": 1, "y": 3 },
-        { "x": 2, "y": 4 },
-        { "x": 3, "y": 5 }
+        { "x": 3, "y": 3 },
+        { "x": 4, "y": 3 },
+        { "x": 1, "y": 4 },
+        { "x": 3, "y": 5 },
+        { "x": 4, "y": 5 },
+        { "x": 5, "y": 5 }
       ],
       "allowedCommands": ["up", "down", "left", "right"],
-      "solution": ["right", "down", "right", "down", "right", "down", "right", "down", "right", "down"],
+      "solution": ["right", "right", "up", "up", "up", "up", "up", "right", "right", "right"],
+      "maxCommands": 12
+    },
+    {
+      "stepId": "p8",
+      "role": "hineru",
+      "note": "気づく：ひだりが なくても とおまわりで いける／素直：ちかみちを さがして ひだりが ない",
+      "kind": "play",
+      "grid": { "cols": 6, "rows": 6 },
+      "start": { "x": 0, "y": 5 },
+      "goal": { "x": 3, "y": 2 },
+      "walls": [
+        { "x": 3, "y": 0 },
+        { "x": 4, "y": 0 },
+        { "x": 5, "y": 0 },
+        { "x": 1, "y": 1 },
+        { "x": 1, "y": 2 },
+        { "x": 2, "y": 2 },
+        { "x": 5, "y": 2 },
+        { "x": 1, "y": 3 },
+        { "x": 3, "y": 3 },
+        { "x": 5, "y": 3 },
+        { "x": 1, "y": 4 },
+        { "x": 3, "y": 5 }
+      ],
+      "allowedCommands": ["up", "right", "down"],
+      "solution": ["up", "up", "up", "up", "up", "right", "right", "down", "right", "down"],
       "maxCommands": 12
     },
     { "stepId": "s2", "kind": "summary", "text": "めいれいの じゅんばんが だいじ" }

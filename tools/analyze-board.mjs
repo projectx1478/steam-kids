@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { simulate, shortestSteps, shortestChips, boardSpec, isRunCleared } from '../js/engine-grid.js';
+import { simulate, shortestSteps, shortestChips, boardSpec, isRunCleared, allowedDirections } from '../js/engine-grid.js';
 import { K_TIMEOUT_MS, kangaedokoro, candidateCount, formatKangaeLines } from './lib/board-metrics.mjs';
 
 const DEFAULT_TIMEOUT_SEC = 60;
@@ -31,7 +31,7 @@ export function analyzeShortest(play) {
   const spec = boardSpec(play);
   if (play.groupRepeats === true) return { shortest: shortestChips(spec), unit: 'チップ', visited: null };
   const stats = {};
-  const shortest = shortestSteps(spec, stats);
+  const shortest = shortestSteps(spec, stats, allowedDirections(play));
   return { shortest, unit: play.repeatBox === true ? '手（箱なし）' : play.condBlock === true ? '手（条件なし）' : '手', visited: stats.visited };
 }
 
