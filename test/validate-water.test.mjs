@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { simulate, boardSpec } from '../js/engine-grid.js';
 
-const base = JSON.parse(readFileSync('lessons/paint-01-nuru.json', 'utf-8'));
+const base = JSON.parse(readFileSync('test/fixtures/paint-01-base.json', 'utf-8'));
 
 const row = (y, cols = 6) => Array.from({ length: cols }, (_, x) => ({ x, y }));
 const glasses = () => ({

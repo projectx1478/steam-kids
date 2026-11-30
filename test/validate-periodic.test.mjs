@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const base = JSON.parse(readFileSync('lessons/paint-01-nuru.json', 'utf-8'));
+const base = JSON.parse(readFileSync('test/fixtures/paint-01-base.json', 'utf-8'));
 
 // p1を周期ドア盤へ差し替える：4×2の廊下。(2,0)に周期3（開1閉2）のドア。まっすぐ(right)だと手番1で閉なので
 // 脇のマス(0,1)へ寄り道（down,up）して手番をずらす。最短5手、ドア無視なら3手。
