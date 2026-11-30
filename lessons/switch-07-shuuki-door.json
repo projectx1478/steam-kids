@@ -3,7 +3,7 @@
   "unitId": "switches",
   "title": "あいたときに とおる",
   "type": "grid-runtime",
-  "estimatedMinutes": 5,
+  "estimatedMinutes": 8,
   "steps": [
     {
       "stepId": "s1",
@@ -29,7 +29,9 @@
       "periodic": [{ "x": 2, "y": 0, "period": 3 }],
       "allowedCommands": ["up", "down", "left", "right"],
       "solution": ["down", "up", "right", "right", "right", "right"],
-      "maxCommands": 6
+      "maxCommands": 8,
+      "role": "deau",
+      "note": "気づく：ドアは ときどき あく／素直：まっすぐ すすんで ドアで とまる"
     },
     {
       "stepId": "p2",
@@ -42,7 +44,100 @@
       "periodic": [{ "x": 2, "y": 0, "period": 3 }],
       "allowedCommands": ["up", "down", "left", "right"],
       "solution": ["right", "down", "up", "right", "right", "right"],
-      "maxCommands": 6
+      "maxCommands": 8,
+      "role": "deau",
+      "note": "気づく：ドアに ついたときの あきぐあい／素直：ちかい みちを いって ドアで とまる"
+    },
+    {
+      "stepId": "p3",
+      "kind": "play",
+      "text": "ドアに ついたとき あいてる？",
+      "grid": { "cols": 5, "rows": 3 },
+      "start": { "x": 0, "y": 0 },
+      "goal": { "x": 4, "y": 2 },
+      "walls": [{ "x": 2, "y": 0 }, { "x": 2, "y": 2 }],
+      "periodic": [{ "x": 2, "y": 1, "period": 4 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "down", "up", "down", "right", "right", "right", "down"],
+      "maxCommands": 10,
+      "role": "tsukau",
+      "note": "気づく：ひとつ まわりみちを すると ドアが あく／素直：ちかい みちで ドアに ついて とまる"
+    },
+    {
+      "stepId": "p4",
+      "kind": "play",
+      "text": "ドアに ついたとき あいてる？",
+      "grid": { "cols": 6, "rows": 3 },
+      "start": { "x": 0, "y": 2 },
+      "goal": { "x": 5, "y": 0 },
+      "walls": [{ "x": 4, "y": 0 }, { "x": 4, "y": 2 }],
+      "periodic": [{ "x": 4, "y": 1, "period": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "right", "right", "up", "down", "up", "right", "right", "up"],
+      "maxCommands": 11,
+      "role": "tsukau",
+      "note": "気づく：まわりみちの ながさで ドアに つく ばんが かわる／素直：まっすぐ すすんで ドアで とまる"
+    },
+    {
+      "stepId": "p5",
+      "kind": "play",
+      "text": "ドアに ついたとき あいてる？",
+      "grid": { "cols": 6, "rows": 4 },
+      "start": { "x": 0, "y": 0 },
+      "goal": { "x": 5, "y": 2 },
+      "walls": [{ "x": 4, "y": 0 }, { "x": 5, "y": 0 }, { "x": 4, "y": 2 }, { "x": 4, "y": 3 }, { "x": 5, "y": 3 }],
+      "periodic": [{ "x": 5, "y": 1, "period": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["down", "down", "down", "right", "right", "right", "up", "up", "right", "right", "down"],
+      "maxCommands": 13,
+      "role": "hineru",
+      "note": "気づく：ドアが あく ばんから ぎゃくに かぞえる／素直：すこし まわって ドアに ついて とまる"
+    },
+    {
+      "stepId": "p6",
+      "kind": "play",
+      "text": "ドアが ふたつ あるよ",
+      "grid": { "cols": 7, "rows": 3 },
+      "start": { "x": 0, "y": 1 },
+      "goal": { "x": 6, "y": 1 },
+      "walls": [{ "x": 3, "y": 0 }, { "x": 3, "y": 2 }, { "x": 4, "y": 0 }, { "x": 4, "y": 2 }],
+      "periodic": [{ "x": 3, "y": 1, "period": 4 }, { "x": 4, "y": 1, "period": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["up", "right", "right", "down", "down", "left", "up", "right", "right", "right", "right", "right"],
+      "maxCommands": 14,
+      "role": "hineru",
+      "note": "気づく：ふたつの ドアに おなじ てで あわせる／素直：ひとつめに あわせて ふたつめで とまる"
+    },
+    {
+      "stepId": "p7",
+      "kind": "play",
+      "text": "すべると どうなる？",
+      "grid": { "cols": 6, "rows": 4 },
+      "start": { "x": 0, "y": 0 },
+      "goal": { "x": 1, "y": 2 },
+      "walls": [{ "x": 0, "y": 1 }, { "x": 1, "y": 1 }, { "x": 2, "y": 1 }, { "x": 3, "y": 1 }, { "x": 4, "y": 1 }, { "x": 2, "y": 3 }],
+      "ice": [{ "x": 1, "y": 0 }, { "x": 2, "y": 0 }],
+      "periodic": [{ "x": 2, "y": 2, "period": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["right", "left", "right", "right", "right", "down", "down", "left", "left", "left", "left"],
+      "maxCommands": 13,
+      "role": "mazeru",
+      "note": "気づく：すべるのは 1てで すすむ マスの かずが ちがう／素直：マスの かずを かぞえて ドアで とまる"
+    },
+    {
+      "stepId": "p8",
+      "kind": "play",
+      "text": "どの みちで いく？",
+      "grid": { "cols": 7, "rows": 5 },
+      "start": { "x": 0, "y": 2 },
+      "goal": { "x": 6, "y": 2 },
+      "walls": [{ "x": 2, "y": 0 }, { "x": 3, "y": 0 }, { "x": 4, "y": 0 }, { "x": 5, "y": 0 }, { "x": 6, "y": 0 }, { "x": 2, "y": 2 }, { "x": 3, "y": 2 }, { "x": 4, "y": 2 }, { "x": 5, "y": 2 }, { "x": 2, "y": 4 }, { "x": 3, "y": 4 }, { "x": 4, "y": 4 }, { "x": 5, "y": 4 }, { "x": 6, "y": 4 }],
+      "periodic": [{ "x": 2, "y": 1, "period": 3 }, { "x": 2, "y": 3, "period": 3 }],
+      "allowedCommands": ["up", "down", "left", "right"],
+      "solution": ["up", "up", "right", "down", "down", "up", "right", "right", "right", "right", "right", "down"],
+      "maxCommands": 14,
+      "role": "hiraku",
+      "note": "気づく：うえも したも どちらの みちでも いける／素直：ひとつの みちだけ さがして とまる"
     },
     { "stepId": "s2", "kind": "summary", "text": "ドアが あいた ときに とおれたね" }
   ]
