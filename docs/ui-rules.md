@@ -2,7 +2,7 @@
 
 UI規則（受け入れ条件。すべて判定可能な数値条件とする）:
 
-- 1面（play 1つ）1〜2分・1レッスン6〜8面・途中再開前提（introの「つづきから」。`docs/lesson-schema.md`「学習者プロファイル」の`steamkids.resume.<lessonId>`）。新規・作り直しのレッスンから適用し、既存レッスンは対象外（既存の`grid-runtime`は play 2〜4・所要5分のまま。6〜8面にする`grid-runtime`は`longTrialIds`に載せる。Issue #719）
+- 1面（play 1つ）1〜2分・1レッスン6〜8面・途中再開前提（introの「つづきから」。`docs/lesson-schema.md`「学習者プロファイル」の`steamkids.resume.<lessonId>`）。新規・作り直しのレッスンから適用し、既存レッスンは対象外（既存の`grid-runtime`は play 2〜4・所要5分のまま。6〜8面にする`grid-runtime`は`longLessonIds`に載せる。Issue #719・#832）
 - 1画面の文章は20字以内
 - アニメーションは1手あたり0.6秒（同じステージの2回目以降のじっこうは、前回と先頭から同じ手を0.3秒。前回失敗した手の2手前からは0.6秒。1回目・1コマ実行・とちゅうから・tutorial・read・predictは等速。#743）。実行中は該当箇所をハイライト
 - アプリの「うごきを へらす」（保護者画面。学習者ごと）も端末の reduced-motion と同じ扱い。判定は `js/display-prefs.js` の `prefersReducedMotion()`、CSS は `html[data-sk-motion='reduce']`（Issue #379）

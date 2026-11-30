@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { formatLesson } from '../gen-stages.mjs';
 import { shortestSteps, shortestChips, boardSpec } from '../../js/engine-grid.js';
 import { checkStageGen } from '../lib/validate/stagegen.mjs';
+import { longIdsOf } from '../lib/validate/index-check.mjs';
 import { createPublisher } from './publish.mjs';
 
 export const EDITOR_HOST = '127.0.0.1';
@@ -592,7 +593,7 @@ async function handleIndex(req, res, opts) {
     const l = lessons.get(id);
     if (l && l.unitId !== u.unitId) { moved.set(id, { ...l, unitId: u.unitId }); lessons.set(id, moved.get(id)); }
   }
-  const longTrialIds = Array.isArray(body.longTrialIds) ? body.longTrialIds.filter((x) => typeof x === 'string') : [];
+  const longTrialIds = longIdsOf(body);
   const result = await runSaveValidate({ id: 'index', data: null, longTrialIds, indexData: body, lessons: [...lessons], fileIds: files.map((f) => f.slice(0, -5)) }, opts.saveTimeoutMs);
   if (result.timeout) return sendJson(res, 400, { messages: ['検査が時間内に終わらなかったため保存しません（時間切れ）'] });
   if (result.errors.length > 0) return sendJson(res, 400, { messages: result.errors });
@@ -654,7 +655,7 @@ async function handleLessons(req, res, pathname, opts) {
   lessons.set(id, next);
   let indexData = null;
   try { indexData = JSON.parse((await readOverlay(dir, pubDir, 'index.json')).raw); } catch { return sendJson(res, 400, { messages: ['index.json: 読めません（検査できないため保存しません）'] }); }
-  const longTrialIds = Array.isArray(indexData.longTrialIds) ? indexData.longTrialIds.filter((x) => typeof x === 'string') : [];
+  const longTrialIds = longIdsOf(indexData);
   const fileIds = new Set([...files.map((f) => f.slice(0, -5)), id]);
   const result = await runSaveValidate({ id, data: next, longTrialIds, indexData, lessons: [...lessons], fileIds: [...fileIds] }, opts.saveTimeoutMs);
   if (result.timeout) return sendJson(res, 400, { messages: ['検査が時間内に終わらなかったため保存しません（時間切れ）'] });
