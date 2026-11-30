@@ -8,9 +8,9 @@ const VIEWPORTS = [
   { width: 360, height: 640 },
 ];
 const LESSONS = ['cmd-01-susumu', 'cmd-02-mijikaku', 'cmd-03-naosu', 'donguri-01-hirou', 'donguri-02-mawarimichi'];
-// 低い横向き（844×390）・125% で intro だけを見るレッスン（#822。teko-01 は 100% でもはみ出すため別扱い）。
+// 低い横向き（844×390）・125% で intro だけを見るレッスン（#822。teko-01 は #843）。
 const LOW_LANDSCAPE = { width: 844, height: 390 };
-const LOW_LANDSCAPE_INTROS = ['donguri-01-hirou', 'switch-03-suicchi-kagi'];
+const LOW_LANDSCAPE_INTROS = ['donguri-01-hirou', 'switch-03-suicchi-kagi', 'teko-01-tsuriai'];
 // 命令列のある intro（#821）。チップが出た後（「よーい…」1000ms の後）も収まるかを見る。play までは進まない。
 const QUEUE_INTROS = ['cmd-01-susumu', 'cmd-01-susumu-long', 'cmd-02-mijikaku', 'cmd-03-naosu', 'cmd-04-kurikaeshi', 'cmd-05-kurikaeshi-donguri', 'cmd-07-moshi', 'cmd-08-yomu'];
 
