@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateLesson } from './lib/validate/lesson.mjs';
-import { validateIndex, lessonKanjiMaxGrade } from './lib/validate/index-check.mjs';
+import { validateIndex, lessonKanjiMaxGrade, longIdsOf } from './lib/validate/index-check.mjs';
 
 export { checkBoard, checkSwitchMatters } from './lib/validate/board.mjs';
 export { validateLesson } from './lib/validate/lesson.mjs';
@@ -19,11 +19,11 @@ const LESSONS_DIR = process.env.LESSONS_DIR || path.join(ROOT, 'lessons');
 // play/tutorialに共通の盤面検証・demo/solution 検証・れんしゅう/シーソー検証・stageGen 検査・
 // スイッチの必須性・validateLesson・validateIndex は tools/lib/validate/ へ移設（Issue #448）。
 
-// index.jsonのlongTrialIds（文字列だけ拾う。形の不正はvalidateIndexが不合格にする）。
+// index.jsonの長尺の一覧（longTrialIds＋longLessonIds。Issue #832。形の不正はvalidateIndexが不合格にする）。
 async function readLongTrialIds() {
   try {
     const index = JSON.parse(await readFile(path.join(LESSONS_DIR, 'index.json'), 'utf-8'));
-    return Array.isArray(index.longTrialIds) ? index.longTrialIds.filter((id) => typeof id === 'string') : [];
+    return longIdsOf(index);
   } catch {
     return [];
   }

@@ -65,6 +65,7 @@
 `stageGen` を持つレッスン（`seedPick` を持たないもの）も、一覧に載せずに緩められる（別枠）：play は `stageGen.stages` 個まで（最大8）、steps は12個まで、`estimatedMinutes` は8。
 一覧の置き場は `lessons/index.json` の最上位 `longTrialIds`（文字列配列。省略時は空。
 validate と集計側で同じ一覧を参照する）。一覧の照合はファイル名由来のIDで行う（`lessonId` では引かない）。
+**長尺の本番（`longLessonIds`。Issue #832）**：6〜8面に作り直した本番のレッスン（`grid-runtime` の switch-07・switch-08・paint-01・cmd-01-susumu-long）は、最上位 `longLessonIds`（形の規則は `longTrialIds` と同じ）に載せる。validate の上限の緩め方は `longTrialIds` と同じだが、保護者画面の注意（alerts）は空にしない（空にするのは `longTrialIds` だけ）。同じIDを両方の一覧に置くと不合格。
 
 `predict` ステップは自前の盤面を持たず、同じレッスン内の最初の `play` ステップ（`p1`）の
 `grid` / `start` / `goal` / `walls` を参照する。`commands` はその盤面上で予想させる命令列、
@@ -439,7 +440,7 @@ MustMatterは、ギミックモジュールの`strip(spec)`（ギミックを除
 - `grid-runtime` では `play` ステップが2〜4個であること（`predict`は0個でもよい。Issue #104）。
   長尺試作は2〜8個。`stageGen` を持つレッスン（seedPick なし）は2〜`stageGen.stages` 個（最大8）
 - `estimatedMinutes` が5であること（長尺試作と `stageGen` を持つレッスン（seedPick なし）は8（仮。実測後に見直す）ちょうど。8でない場合は不合格）
-- `lessons/index.json` の `longTrialIds` は配列で、要素は文字列・重複なし、各IDに対応する
+- `lessons/index.json` の `longTrialIds`・`longLessonIds` はそれぞれ配列で、要素は文字列・重複なし、両方に同じIDが無く、各IDに対応する
   `lessons/<id>.json` があること（一覧に載るのにJSONが無い場合は不合格）
 - `stageGen` を持つレッスンは `longTrialIds` に載せない（詰まりアラートを空にしないため）
 - 長尺試作（一覧のID）は `seedPick`（れんしゅう）を持てない（併用は不合格）。ただし `type: "predict-slider"`（シーソーのれんしゅう。teko-06）は持てる

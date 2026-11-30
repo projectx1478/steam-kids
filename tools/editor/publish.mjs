@@ -38,7 +38,7 @@ export function mergeFace(base, main, drafts) {
   return { kind: r.kind, take: r.kind === 'drafts' && !same(drafts, main ?? undefined) };
 }
 
-const KNOWN_TOP = new Set(['tracks', 'longTrialIds']);
+const KNOWN_TOP = new Set(['tracks', 'longTrialIds', 'longLessonIds']);
 const KNOWN_TRACK = new Set(['trackId', 'title', 'units']);
 const KNOWN_UNIT = new Set(['unitId', 'title', 'icon', 'color', 'gimmicks', 'lessonIds', 'practiceIds', 'devOnlyIds']);
 const LIST_UNIT = new Set(['lessonIds', 'practiceIds', 'devOnlyIds']);
@@ -112,7 +112,7 @@ export function mergeIndex(base, main, drafts) {
   }
   for (const k of topKeys) {
     if (k === 'tracks') { out.tracks = tracks; continue; }
-    const v = item(k === 'longTrialIds' ? 'longTrialIds' : `トップの ${k}`, 'その他', b[k], main[k], drafts[k], !KNOWN_TOP.has(k));
+    const v = item(k === 'longTrialIds' || k === 'longLessonIds' ? k : `トップの ${k}`, 'その他', b[k], main[k], drafts[k], !KNOWN_TOP.has(k));
     if (v !== undefined) out[k] = v;
   }
   if (!('tracks' in out)) out.tracks = tracks;

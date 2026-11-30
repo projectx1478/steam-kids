@@ -29,6 +29,13 @@ function checkTrackIntro(intro, i, add) {
   checkDemo({ stepId: label, demo: intro.demo }, [], (rule, detail) => bad(`の demo が不正（${rule}）: ${detail}`));
 }
 
+// 面数・所要の上限を緩めるID（長尺試作 longTrialIds と長尺の本番 longLessonIds の和。Issue #832）。
+// 文字列だけ拾う（形の不正は validateIndex が不合格にする）。保護者画面の注意を空にするのは longTrialIds だけ。
+export function longIdsOf(index) {
+  const pick = (k) => (Array.isArray(index?.[k]) ? index[k].filter((id) => typeof id === 'string') : []);
+  return [...new Set([...pick('longTrialIds'), ...pick('longLessonIds')])];
+}
+
 // index.jsonはレッスン選択画面（単元マップ）用の一覧ファイル。参照するlessonIdが実在し、
 // unitIdがレッスン本体のunitIdと一致していることを確認する（Issue #58）。
 export function validateIndex(data,lessonById, fileIds = new Set()) {
@@ -126,21 +133,28 @@ export function validateIndex(data,lessonById, fileIds = new Set()) {
 
   // longTrialIds＝長尺試作の一覧（Issue #319）。文字列配列・重複なし・lessons/<id>.json が実在すること。
   // 省略時は空。seedPickとの併用はvalidateLessonで見る。
-  if ('longTrialIds' in data) {
-    const ids = data.longTrialIds;
+  // longLessonIds＝長尺の本番の一覧（Issue #832）。形の規則は longTrialIds と同じ。同じIDを両方に置けない。
+  for (const key of ['longTrialIds', 'longLessonIds']) {
+    if (!(key in data)) continue;
+    const ids = data[key];
     if (!Array.isArray(ids)) {
-      add('longTrialIds', 'longTrialIds が配列でない');
-    } else {
-      const seen = new Set();
-      for (const id of ids) {
-        if (typeof id !== 'string') {
-          add('longTrialIds', `要素 ${JSON.stringify(id)} が文字列でない`);
-          continue;
-        }
-        if (seen.has(id)) add('longTrialIds', `"${id}" が重複している`);
-        seen.add(id);
-        if (!fileIds.has(id)) add('longTrialIds', `"${id}" の lessons/${id}.json が無い`);
+      add(key, `${key} が配列でない`);
+      continue;
+    }
+    const seen = new Set();
+    for (const id of ids) {
+      if (typeof id !== 'string') {
+        add(key, `要素 ${JSON.stringify(id)} が文字列でない`);
+        continue;
       }
+      if (seen.has(id)) add(key, `"${id}" が重複している`);
+      seen.add(id);
+      if (!fileIds.has(id)) add(key, `"${id}" の lessons/${id}.json が無い`);
+    }
+  }
+  if (Array.isArray(data.longTrialIds) && Array.isArray(data.longLessonIds)) {
+    for (const id of data.longLessonIds) {
+      if (data.longTrialIds.includes(id)) add('longLessonIds', `"${id}" が longTrialIds にもある（どちらか一方に置く）`);
     }
   }
 

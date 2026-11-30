@@ -10,11 +10,12 @@ import path from 'node:path';
 const legacy = JSON.parse(readFileSync('lessons/index.json', 'utf-8'));
 // 現行 index を旧形（units 直下）に戻す（tracks 形でも旧形でも同じ盤になる）。
 const legacyUnits = legacy.units ?? legacy.tracks.flatMap((t) => t.units);
-const { longTrialIds } = legacy;
+const { longTrialIds, longLessonIds = [] } = legacy;
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const legacyIndex = () => ({ longTrialIds: clone(longTrialIds), units: clone(legacyUnits) });
+const legacyIndex = () => ({ longTrialIds: clone(longTrialIds), longLessonIds: clone(longLessonIds), units: clone(legacyUnits) });
 const boardP = () => ({
   longTrialIds: clone(longTrialIds),
+  longLessonIds: clone(longLessonIds),
   tracks: [{ trackId: 'robot', title: 'ロボットを うごかす', units: clone(legacyUnits) }],
 });
 

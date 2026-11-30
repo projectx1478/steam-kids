@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { shortestPath, boardSpec } from '../js/engine-grid.js';
 import { generateBoard, canonicalKey, metrics, GEN_VERSION, GEN_ABORTED } from './gen/stage-gen.mjs';
 import { validateLesson } from './validate-lessons.mjs';
+import { longIdsOf } from './lib/validate/index-check.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LESSONS_DIR = process.env.LESSONS_DIR || path.join(__dirname, '..', 'lessons');
@@ -156,7 +157,7 @@ function drawBoard(b) {
 async function readLongTrialIds() {
   try {
     const index = JSON.parse(await readFile(path.join(LESSONS_DIR, 'index.json'), 'utf-8'));
-    return Array.isArray(index.longTrialIds) ? index.longTrialIds.filter((id) => typeof id === 'string') : [];
+    return longIdsOf(index);
   } catch {
     return [];
   }
