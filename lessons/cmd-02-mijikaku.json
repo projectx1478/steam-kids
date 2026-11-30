@@ -8,7 +8,7 @@
     {
       "stepId": "s1",
       "kind": "intro",
-      "text": "おなじ {道|みち}を みじかく しよう",
+      "text": "{道|みち}を みじかく しよう",
       "demo": {
         "grid": { "cols": 6, "rows": 3 },
         "start": { "x": 0, "y": 0 },

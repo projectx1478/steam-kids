@@ -2302,7 +2302,10 @@ html[data-sk-text='large'] {
     margin-bottom: -12px;
   }
   html[data-sk-text='large'] .step-roadmap {
-    margin-bottom: 8px;
+    margin-bottom: 4px;
+  }
+  html[data-sk-text='large'] .intro-body {
+    margin-top: 0;
   }
   html[data-sk-text='large'] .step-roadmap > .step-dot.w-12 {
     width: 48px;

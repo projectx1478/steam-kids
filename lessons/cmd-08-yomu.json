@@ -8,7 +8,7 @@
     {
       "stepId": "s1",
       "kind": "intro",
-      "text": "めいれいを よんで はたを おこう",
+      "text": "よんで はたを おこう",
       "demo": {
         "grid": { "cols": 4, "rows": 3 },
         "start": { "x": 0, "y": 2 },
