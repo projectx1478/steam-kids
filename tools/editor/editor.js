@@ -4,7 +4,7 @@ import { EMPTY_SPEC, CELL_PX_DEFAULT, EDITOR_MAX_SIZE, ANALYZE_DEBOUNCE_MS, clam
 
 import { GIMMICKS } from '/js/gimmicks/index.js';
 import { markGatePassedToday } from '/js/gate-date.js';
-import { openLayoutPanel } from './layout-panel.js';
+import { openLayoutPanel, layoutHasUnsaved } from './layout-panel.js';
 import './publish-panel.js';
 import { buildPalette, iconSpec } from './palette.js';
 import { isDragKey, lineCells, dragBegin, dragStep, dragEnd, dragCancel, createState, setCellPx as setStateCellPx, setGrid, shrinkLoss, place, erase, move, toggleTarget, togglePaint, setSwitchColor, setSwitchMode, setSwitchGroup, setTargetInitial, setMaxPauses, setKeyColor, setDoorColor, setKeyMode, setWaterMode, setPeriodicPeriod, PERIODIC_PERIODS, WATER_MODES, SWITCH_COLORS, KEY_COLORS, KEY_MODES, undo, redo, canUndo, canRedo, nextGeneration, shouldApplyResult, createLessonState, selectStep, loadSpec, moveStep, replaceStep, removeStep, duplicateStep, pinStep, duplicateBoards, hasBoard, addDraftStep, explainSaveNg, addTutorialStep, setStepText, setTutorialScript, tutorialReach } from './editor-state.js';
@@ -613,6 +613,11 @@ function lessonResult(result) {
 function boardDirty() {
   return lesson && lesson.selected !== null && JSON.stringify(state.spec) !== JSON.stringify(lesson.steps[lesson.selected]);
 }
+
+// 保存していない変更（レッスン・置き換えていない盤・配置パネル）があるまま閉じる・再読み込みするとき、ブラウザの確認を出す（#849）
+window.addEventListener('beforeunload', (e) => {
+  if (lessonDirty || boardDirty() || layoutHasUnsaved()) { e.preventDefault(); e.returnValue = ''; }
+});
 
 function chooseStep(i) {
   if (boardDirty() && !window.confirm('盤面の編集が置き換えられていません。捨てて別の面を開きますか？')) return;
