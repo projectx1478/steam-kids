@@ -48,7 +48,7 @@ export default async function run({ page, check }) {
   await check('p1：ためしなおすと−が押せない', () => page.isDisabled('[data-action="robots-minus"]'), true);
 
   // 各面：＋を（解−1）回→重さが解と一致→ためす
-  const solutions = [2, 3, 2, 3, 2, 3, 2, 3];
+  const solutions = [2, 3, 2, 3, 3, 4, 6, 5];
   for (let i = 0; i < solutions.length; i += 1) {
     const sol = solutions[i];
     if (i > 0) {

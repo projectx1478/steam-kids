@@ -28,7 +28,9 @@
         "left": [{ "robots": 1, "pos": 2 }],
         "mover": { "robots": 1, "start": 1 }
       },
-      "solution": 2
+      "solution": 2,
+      "role": "deau",
+      "note": "気づく：おなじ おもさは おなじ きょり／素直：はしから ためす"
     },
     {
       "stepId": "p2",
@@ -39,7 +41,9 @@
         "left": [{ "robots": 2, "pos": 2 }],
         "mover": { "robots": 1, "start": 1 }
       },
-      "solution": 4
+      "solution": 4,
+      "role": "deau",
+      "note": "気づく：2体なら きょりは 2ばい／素直：おなじ ばしょに おく"
     },
     {
       "stepId": "p3",
@@ -50,7 +54,9 @@
         "left": [{ "robots": 2, "pos": 3 }],
         "mover": { "robots": 1, "start": 1 }
       },
-      "solution": 6
+      "solution": 6,
+      "role": "tsukau",
+      "note": "気づく：6を 1体で つくる／素直：まえと おなじ ばしょに おく"
     },
     {
       "stepId": "p4",
@@ -61,51 +67,61 @@
         "left": [{ "robots": 3, "pos": 2 }],
         "mover": { "robots": 1, "start": 1 }
       },
-      "solution": 6
+      "solution": 6,
+      "role": "tsukau",
+      "note": "気づく：3体は 2ばいの 3ばい／素直：ひだりの ばしょと おなじに おく"
     },
     {
       "stepId": "p5",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
+        "notches": 7,
         "left": [{ "robots": 3, "pos": 2 }],
         "mover": { "robots": 2, "start": 1 }
       },
-      "solution": 3
+      "solution": 3,
+      "role": "hineru",
+      "note": "気づく：おもさ×きょりで くらべる／素直：すみから じゅんに ためすと かいすうが ふえる"
     },
     {
       "stepId": "p6",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 4, "pos": 2 }],
-        "mover": { "robots": 2, "start": 1 }
+        "notches": 7,
+        "left": [{ "robots": 4, "pos": 3 }],
+        "mover": { "robots": 3, "start": 1 }
       },
-      "solution": 4
+      "solution": 4,
+      "role": "hineru",
+      "note": "気づく：ひだりの かずを かける／素直：とおいほど よいと おもって はしに おく"
     },
     {
       "stepId": "p7",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 5, "pos": 2 }],
+        "notches": 8,
+        "left": [{ "robots": 3, "pos": 4 }],
         "mover": { "robots": 2, "start": 1 }
       },
-      "solution": 5
+      "solution": 6,
+      "role": "mazeru",
+      "note": "気づく：12を 2で わると 6／素直：ひだりと おなじ ばしょに おく"
     },
     {
       "stepId": "p8",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 6, "pos": 2 }],
-        "mover": { "robots": 3, "start": 1 }
+        "notches": 8,
+        "left": [{ "robots": 5, "pos": 4 }],
+        "mover": { "robots": 4, "start": 1 }
       },
-      "solution": 4
+      "solution": 5,
+      "role": "mazeru",
+      "note": "気づく：20を 4で わると 5／素直：おなじ かずを おなじ ばしょに おく"
     },
     { "stepId": "s2", "kind": "summary", "text": "おもいほど ちかくに おくよ" }
   ]
