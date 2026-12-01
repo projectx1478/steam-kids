@@ -17,8 +17,8 @@
     "verify:e2e":"node .claude/verify/run-all.mjs"
   },
   "devDependencies": {
-    "jscpd": "5.4.2",
-    "playwright": "1.64.1",
+    "jscpd": "5.4.3",
+    "playwright": "1.65.1",
     "tailwindcss": "3.4.19"
   }
 }
