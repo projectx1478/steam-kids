@@ -15,7 +15,9 @@
         "left": [{ "robots": 1, "pos": 1 }, { "robots": 1, "pos": 2 }],
         "mover": { "robots": 1, "start": 5 }
       },
-      "solution": 3
+      "solution": 3,
+      "role": "deau",
+      "note": "気づく：ふたつの やまを あわせる／素直：ちかい やまだけ みる"
     },
     {
       "stepId": "p2",
@@ -26,7 +28,9 @@
         "left": [{ "robots": 1, "pos": 1 }, { "robots": 1, "pos": 3 }],
         "mover": { "robots": 2, "start": 5 }
       },
-      "solution": 2
+      "solution": 2,
+      "role": "deau",
+      "note": "気づく：2体は きょり半分／素直：ひだりの ばしょに おく"
     },
     {
       "stepId": "p3",
@@ -37,7 +41,9 @@
         "left": [{ "robots": 1, "pos": 1 }, { "robots": 2, "pos": 2 }],
         "mover": { "robots": 1, "start": 1 }
       },
-      "solution": 5
+      "solution": 5,
+      "role": "tsukau",
+      "note": "気づく：ふたつの やまを あわせる／素直：おもい やまの ばしょに おく"
     },
     {
       "stepId": "p4",
@@ -48,51 +54,61 @@
         "left": [{ "robots": 2, "pos": 1 }, { "robots": 1, "pos": 4 }],
         "mover": { "robots": 2, "start": 1 }
       },
-      "solution": 3
+      "solution": 3,
+      "role": "tsukau",
+      "note": "気づく：ふたつの やまを あわせる／素直：とおい やまの ばしょに おく"
     },
     {
       "stepId": "p5",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 1, "pos": 3 }, { "robots": 1, "pos": 5 }],
-        "mover": { "robots": 2, "start": 5 }
+        "notches": 7,
+        "left": [{ "robots": 2, "pos": 2 }, { "robots": 1, "pos": 5 }],
+        "mover": { "robots": 3, "start": 7 }
       },
-      "solution": 4
+      "solution": 3,
+      "role": "hineru",
+      "note": "気づく：ふたつの やまの ごうけいは 9／素直：ちかい やまだけ みて おく"
     },
     {
       "stepId": "p6",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
+        "notches": 7,
         "left": [{ "robots": 2, "pos": 1 }, { "robots": 2, "pos": 4 }],
         "mover": { "robots": 2, "start": 1 }
       },
-      "solution": 5
+      "solution": 5,
+      "role": "hineru",
+      "note": "気づく：2と 8を あわせて 10／素直：とおい やまに あわせて おく"
     },
     {
       "stepId": "p7",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 2, "pos": 2 }, { "robots": 2, "pos": 4 }],
-        "mover": { "robots": 3, "start": 5 }
+        "notches": 8,
+        "left": [{ "robots": 3, "pos": 2 }, { "robots": 1, "pos": 6 }],
+        "mover": { "robots": 3, "start": 8 }
       },
-      "solution": 4
+      "solution": 4,
+      "role": "mazeru",
+      "note": "気づく：6と 6で 12を 3で わる／素直：ひとつの やまだけ みて おく"
     },
     {
       "stepId": "p8",
       "kind": "play",
       "text": "つりあう ところに おこう",
       "seesaw": {
-        "notches": 5,
-        "left": [{ "robots": 3, "pos": 1 }, { "robots": 3, "pos": 4 }],
+        "notches": 8,
+        "left": [{ "robots": 2, "pos": 3 }, { "robots": 3, "pos": 4 }],
         "mover": { "robots": 3, "start": 1 }
       },
-      "solution": 5
+      "solution": 6,
+      "role": "mazeru",
+      "note": "気づく：6と 12で 18を 3で わる／素直：おおきい やまの ばしょに おく"
     },
     { "stepId": "s2", "kind": "summary", "text": "とおいと ちからが つよいよ" }
   ]

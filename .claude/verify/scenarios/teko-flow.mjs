@@ -91,18 +91,18 @@ export default async function run({ page, check }) {
     await page.click('[data-action="next-stage"]');
   }
 
-  // p7：解5（刻み5なので▶が押せなくなる）
+  // p7：解6（刻み8なので▶はまだ押せる）
   await page.waitForSelector('[data-action="pos-right"]');
-  for (let i = 0; i < 4; i += 1) await page.click('[data-action="pos-right"]');
-  await check('p7で位置が5になり▶が押せない', async () => [await pos(page), await page.isDisabled('[data-action="pos-right"]')].join(), '5,true');
+  for (let i = 0; i < 5; i += 1) await page.click('[data-action="pos-right"]');
+  await check('p7で位置が6になり▶が押せる', async () => [await pos(page), await page.isDisabled('[data-action="pos-right"]')].join(), '6,false');
   await page.click('[data-action="run"]');
   await page.waitForSelector('[data-action="next-stage"]', { timeout: 10000 });
   await page.click('[data-action="next-stage"]');
 
-  // p8（最終）：解4（開始1から▶3回）
+  // p8（最終）：解5（開始1から▶4回）
   await page.waitForSelector('[data-action="pos-right"]');
-  for (let i = 0; i < 3; i += 1) await page.click('[data-action="pos-right"]');
-  await check('p8で位置が4になる', () => pos(page), '4');
+  for (let i = 0; i < 4; i += 1) await page.click('[data-action="pos-right"]');
+  await check('p8で位置が5になる', () => pos(page), '5');
   await page.click('[data-action="run"]');
   await page.waitForSelector('[data-action="next"]', { timeout: 10000 });
   await check('最終ステージの次はnext（next-stageではない）', async () => (await page.$$('[data-action="next-stage"]')).length, 0);

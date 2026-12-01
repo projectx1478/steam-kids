@@ -80,7 +80,7 @@ export default async function run({ page, check }) {
   }), true);
   await check('p1：左は1体・1組、右は1体', async () => [await leftGroups(page), await moverRobots(page)].join(), '1,1');
 
-  await playAll(page, check, 'teko-02', [[4, 2], [1, 2], [1, 4], [5, 4], [1, 5], [1, 3], [5, 3], [1, 4]], {
+  await playAll(page, check, 'teko-02', [[4, 2], [1, 2], [1, 4], [5, 4], [7, 4], [1, 6], [8, 4], [8, 5]], {
     1: async () => {
       await check('p2：右が2体', () => moverRobots(page), 2);
       await boardFits(page, 'p2', check);
@@ -91,7 +91,7 @@ export default async function run({ page, check }) {
     },
     4: async () => { await check('p5：左が2組', () => leftGroups(page), 2); },
     7: async () => {
-      await check('p8：右が3体', () => moverRobots(page), 3);
+      await check('p8：右が4体', () => moverRobots(page), 4);
       await boardFits(page, 'p8', check);
     },
   });
@@ -105,7 +105,7 @@ export default async function run({ page, check }) {
   await check('teko-03 p1：右端開始で▶が押せない', () => page.isDisabled('[data-action="pos-right"]'), true);
   await check('teko-03 p1：左が2組・右が2体', async () => [await leftGroups(page), await moverRobots(page)].join(), '2,1');
   await boardFits(page, 'teko-03 p1', check);
-  await playAll(page, check, 'teko-03', [[5, 3], [5, 2], [1, 5], [1, 3], [5, 4], [1, 5], [5, 4], [1, 5]]);
+  await playAll(page, check, 'teko-03', [[5, 3], [5, 2], [1, 5], [1, 3], [7, 3], [1, 5], [8, 4], [1, 6]]);
   await check('teko-03：stage_clear計14回・clear計2回', () => counts(page), '14,2');
   await page.click('[data-action="next"]');
   await page.waitForSelector('[data-action="back-to-picker"]');

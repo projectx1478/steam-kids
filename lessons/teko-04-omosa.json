@@ -15,7 +15,9 @@
         "left": [{ "robots": 1, "pos": 2 }],
         "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 1, "start": 1 }
       },
-      "solution": 2
+      "solution": 2,
+      "role": "deau",
+      "note": "気づく：おもさを ふやして あわせる／素直：1体の まま ためす"
     },
     {
       "stepId": "p2",
@@ -25,7 +27,9 @@
         "left": [{ "robots": 1, "pos": 3 }],
         "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 1, "start": 1 }
       },
-      "solution": 3
+      "solution": 3,
+      "role": "deau",
+      "note": "気づく：とおい ぶん おもく／素直：1体の まま ためす"
     },
     {
       "stepId": "p3",
@@ -35,7 +39,9 @@
         "left": [{ "robots": 2, "pos": 2 }],
         "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 2, "start": 2 }
       },
-      "solution": 2
+      "solution": 2,
+      "role": "tsukau",
+      "note": "気づく：ばしょは そのまま 体を ふやす／素直：うごかそうと する"
     },
     {
       "stepId": "p4",
@@ -45,47 +51,57 @@
         "left": [{ "robots": 3, "pos": 2 }],
         "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 2, "start": 2 }
       },
-      "solution": 3
+      "solution": 3,
+      "role": "tsukau",
+      "note": "気づく：3体を のせる／素直：2体で とめる"
     },
     {
       "stepId": "p5",
       "kind": "play",
       "seesaw": {
-        "notches": 3,
-        "left": [{ "robots": 3, "pos": 2 }],
-        "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 3, "start": 3 }
+        "notches": 4,
+        "left": [{ "robots": 2, "pos": 3 }],
+        "mover": { "robots": 1, "maxRobots": 6, "fixedPos": 2, "start": 2 }
       },
-      "solution": 2
+      "solution": 3,
+      "role": "hineru",
+      "note": "気づく：6を ばしょ2で わると 3体／素直：ひだりと おなじ 2体を のせる"
     },
     {
       "stepId": "p6",
       "kind": "play",
       "seesaw": {
-        "notches": 3,
-        "left": [{ "robots": 2, "pos": 3 }],
-        "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 2, "start": 2 }
+        "notches": 4,
+        "left": [{ "robots": 3, "pos": 4 }],
+        "mover": { "robots": 1, "maxRobots": 6, "fixedPos": 3, "start": 3 }
       },
-      "solution": 3
+      "solution": 4,
+      "role": "hineru",
+      "note": "気づく：12を ばしょ3で わると 4体／素直：ひだりと おなじ 3体を のせる"
     },
     {
       "stepId": "p7",
       "kind": "play",
       "seesaw": {
         "notches": 4,
-        "left": [{ "robots": 4, "pos": 2 }],
-        "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 4, "start": 4 }
+        "left": [{ "robots": 4, "pos": 3 }],
+        "mover": { "robots": 1, "maxRobots": 6, "fixedPos": 2, "start": 2 }
       },
-      "solution": 2
+      "solution": 6,
+      "role": "mazeru",
+      "note": "気づく：12を ばしょ2で わると 6体／素直：ひだりと おなじ 4体を のせる"
     },
     {
       "stepId": "p8",
       "kind": "play",
       "seesaw": {
-        "notches": 4,
-        "left": [{ "robots": 4, "pos": 3 }],
-        "mover": { "robots": 1, "maxRobots": 3, "fixedPos": 4, "start": 4 }
+        "notches": 5,
+        "left": [{ "robots": 3, "pos": 5 }],
+        "mover": { "robots": 1, "maxRobots": 6, "fixedPos": 3, "start": 3 }
       },
-      "solution": 3
+      "solution": 5,
+      "role": "mazeru",
+      "note": "気づく：15を ばしょ3で わると 5体／素直：ひだりと おなじ 3体を のせる"
     },
     { "stepId": "s2", "kind": "summary", "text": "ふえると おもくなるよ" }
   ]
