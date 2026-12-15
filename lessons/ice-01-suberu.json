@@ -8,7 +8,7 @@
     {
       "stepId": "s1",
       "kind": "intro",
-      "text": "こおりの うえは すべるよ",
+      "text": "こおりの うえは どうなる？",
       "demo": {
         "grid": { "cols": 4, "rows": 3 },
         "start": { "x": 0, "y": 2 },

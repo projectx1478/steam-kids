@@ -135,7 +135,7 @@ test('#292-4A: 公開が空でも開発者だけのレッスンがあれば保�
     const idx = (await call(port, 'GET', '/api/index')).json;
     const c = JSON.parse(JSON.stringify(idx));
     const u = unitOf(c, 'keys');
-    u.devOnlyIds = u.lessonIds;
+    u.devOnlyIds = [...(u.devOnlyIds ?? []), ...u.lessonIds];
     u.lessonIds = [];
     const r = await call(port, 'PUT', '/api/index', c);
     assert.equal(r.status, 200, JSON.stringify(r.json));
