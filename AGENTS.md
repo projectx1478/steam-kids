@@ -16,7 +16,7 @@
 
 ## 起動時の必須手順
 
-最初のツール呼び出しは`git fetch origin main && git log --oneline HEAD..origin/main`（古い作業ツリーを最新と誤認しないため。出力があれば`git merge origin/main`）。次に自分の`docs/agents/<tool>.md`があれば読み、続けて`PROJECT.md`→`SESSION.md`の順にReadし、担当Issue（`agent:<tool>`ラベル付きのオープンIssue）とそのコメントを確認する（`gh issue list --label agent:<tool>`、`gh`が無ければGitHub MCP）。PROJECT.mdが夜間CI失敗ラベルを定義していれば、そのオープンIssueも確認し最優先で対応する。読む前に編集・提案を始めない。矛盾時は本ファイル（Claude Code利用時はCLAUDE.md）＞PROJECT.md＞チャット指示の順。mainブランチ上なら、編集前に`origin/main`起点の作業ブランチへ切り替える。
+最初のツール呼び出しは`git fetch origin main && git log --oneline HEAD..origin/main`（古い作業ツリーを最新と誤認しないため。出力があれば`git merge origin/main`）。次に自分の`docs/agents/<tool>.md`があれば読み、続けて`docs/agents/local.md`（あれば）→`PROJECT.md`→`SESSION.md`の順にReadし、担当Issue（`agent:<tool>`ラベル付きのオープンIssue）とそのコメントを確認する（`gh issue list --label agent:<tool>`、`gh`が無ければGitHub MCP）。PROJECT.mdが夜間CI失敗ラベルを定義していれば、そのオープンIssueも確認し最優先で対応する。読む前に編集・提案を始めない。矛盾時は本ファイル（Claude Code利用時はCLAUDE.md）＞PROJECT.md＞チャット指示の順。`docs/agents/local.md`はリポジトリ固有の規則で、同期対象外（テンプレート同期で上書きされない）。本ファイルが「local.mdに定める」とした事項に限り本ファイルより優先する。mainブランチ上なら、編集前に`origin/main`起点の作業ブランチへ切り替える。
 
 チャット履歴は参考情報、仕様・設計・進捗はファイルが正。必要なファイルのみ読み込む。
 
@@ -48,6 +48,7 @@
 ## GitHub運用
 
 - mainへの直接pushは禁止。ブランチ作成→コミット→PR作成、Mergeは人
+- 例外：自動マージの仕組みがあるリポジトリでは、`docs/agents/local.md`に定める条件を満たすPRに限りActionsがマージする（条件の判定にAIの審査役を使ってよい）。セッション内のAIが手でマージすることはない
 - 例外：`sync-template-broadcast.yml`のテンプレート同期PR（完全一致・保護ルール無しの場合のみ）はActionsが自動マージ。AIは実行しない。配布対象`.github/sync-files.txt`／配布先`.github/sync-targets.json`（配布先で編集しない）
 - 既存ブランチへのpush前にPRのマージ・クローズ有無を確認。マージ済みなら`.claude/scripts/rebuild-branch.sh <branch>`で再構築。push後はオープンPRが無ければ新規作成
 - ローカルmainは信用しない。新規ブランチは`origin/main`起点、ローカルmain修正は`git fetch origin main && git branch -f main origin/main`でref上書き
