@@ -1,0 +1,86 @@
+name: Auto merge
+
+# docs/agents/local.md「自動マージ」の条件を機械判定し、満たすPRだけをsquashでマージする。
+# 対象は `auto-merge` ラベルのPR（実装した人／AIが「Issueの範囲内・設計外の判断なし」を確認してから付ける）。
+# 1つでも欠ければ何もしない（人がマージする）。Actions のトークンでのマージは push イベントを起こさないため、
+# マージ後に Pages と（Worker変更時は）Worker のデプロイを手動実行で起こす。
+# シークレット不要。必要なラベル：auto-merge（付与）／human-merge・needs-decision（付いていたら人へ）。
+
+on:
+  pull_request:
+    types: [labeled, ready_for_review]
+    branches: [main]
+  workflow_run:
+    workflows: [Checks, E2E PR]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 判定するPR番号
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const log = (m) => core.info(m);
+
+            // 対象PRの番号を決める
+            let number;
+            if (context.eventName === 'pull_request') number = context.payload.pull_request.number;
+            else if (context.eventName === 'workflow_dispatch') number = Number(context.payload.inputs.pr);
+            else number = context.payload.workflow_run.pull_requests?.[0]?.number;
+            if (!number) { log('対象PRなし'); return; }
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            const labels = pr.labels.map((l) => l.name);
+            if (pr.state !== 'open' || pr.base.ref !== 'main') { log('openでないかmain向けでない'); return; }
+            if (pr.head.repo?.full_name !== `${owner}/${repo}`) { log('forkのPRは対象外'); return; }
+            if (!labels.includes('auto-merge')) { log('auto-mergeラベルなし'); return; }
+            if (labels.includes('human-merge') || labels.includes('needs-decision')) { log('人へ回すラベルあり'); return; }
+
+            // 設定ファイル・ルールに触れるPRは人へ
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            const forbidden = /^(\.github\/|\.claude\/|\.githooks\/|AGENTS\.md$|CLAUDE\.md$|opencode\.json$|docs\/agents\/)/;
+            const touched = files.map((f) => f.filename).filter((f) => forbidden.test(f));
+            if (touched.length > 0) { log(`設定ファイルに触れている: ${touched.join(', ')}`); return; }
+
+            // headのチェックがすべて完了して緑（skippedは可）。checks と e2e が揃っていること
+            const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: pr.head.sha, per_page: 100 });
+            const names = new Set(runs.map((r) => r.name));
+            for (const need of ['checks', 'e2e']) {
+              if (!names.has(need)) { log(`チェック ${need} がまだ無い`); return; }
+            }
+            if (runs.some((r) => r.status !== 'completed')) { log('実行中のチェックあり'); return; }
+            const bad = runs.filter((r) => !['success', 'skipped', 'neutral'].includes(r.conclusion));
+            if (bad.length > 0) { log(`緑でないチェック: ${bad.map((r) => r.name).join(', ')}`); return; }
+
+            // 競合が無いこと（mergeableの計算待ちは次のイベントに任せる）
+            if (pr.mergeable !== true) { log(`mergeable=${pr.mergeable}（${pr.mergeable_state}）`); return; }
+
+            if (pr.draft) {
+              await github.graphql(`mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { clientMutationId } }`, { id: pr.node_id });
+            }
+            await github.rest.pulls.merge({ owner, repo, pull_number: number, merge_method: 'squash', sha: pr.head.sha });
+            log(`#${number} をマージした`);
+
+            // GITHUB_TOKENのマージではpushトリガーが動かないため、デプロイを手動実行で起こす
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'pages.yml', ref: 'main' });
+            if (files.some((f) => f.filename.startsWith('workers/steam-kids-sync/'))) {
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'deploy-worker.yml', ref: 'main' });
+            }
