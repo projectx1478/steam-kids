@@ -2,7 +2,7 @@
 // 同期はオプトイン。loadSyncState().enabled が false の端末は一切fetchしない。
 import { SYNC_ENDPOINT } from './config.js';
 import { S } from './state.js';
-import { loadSyncState, saveSyncState, loadProfile, saveProfile, loadEvents, mergeAndSaveEvents } from './storage.js';
+import { loadSyncState, saveSyncState, loadProfile, saveProfile, loadEvents, mergeAndSaveEvents, getActiveSlot } from './storage.js';
 import { ensureGuardianToken } from './guardian.js';
 
 const PUSH_BATCH_SIZE = 500;
@@ -23,8 +23,8 @@ function generateSecret() {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function authHeader(state) {
-  return `Bearer ${S.learnerId}.${state.syncSecret}`;
+function authHeader(state, learnerId = S.learnerId) {
+  return `Bearer ${learnerId}.${state.syncSecret}`;
 }
 
 // サーバーのエラー応答（{ error: 'code_expired' }等）をUI表示用のコードとして取り出す。
@@ -65,11 +65,14 @@ export async function register() {
   }
 }
 
-export async function push() {
-  const state = loadSyncState();
+// push・pullは始めた時点のスロットと学習者IDを持ち回り、通信の途中でタブが替わっても
+// 保存先を変えない（Issue #859）。
+export async function push(slot = getActiveSlot()) {
+  const state = loadSyncState(slot);
   if (!state.enabled || !state.syncSecret) return;
+  const learnerId = loadProfile(slot)?.learnerId ?? S.learnerId;
 
-  const events = loadEvents().filter((e) => e.ts >= state.lastPushedTs);
+  const events = loadEvents(slot).filter((e) => e.ts >= state.lastPushedTs);
   if (events.length === 0) return;
 
   let lastPushedTs = state.lastPushedTs;
@@ -79,45 +82,46 @@ export async function push() {
     try {
       const res = await fetch(`${SYNC_ENDPOINT}/sync`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: authHeader(state) },
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader(state, learnerId) },
         body: JSON.stringify({ events: batch }),
       });
       workerVersionMismatch = readWorkerVersionMismatch(res);
       if (!res.ok) {
-        saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: await errorTag(res) });
+        saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: await errorTag(res) }, slot);
         return;
       }
       lastPushedTs = Math.max(lastPushedTs, ...batch.map((e) => e.ts));
     } catch {
-      saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: 'network_error' });
+      saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: 'network_error' }, slot);
       return;
     }
   }
-  saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() });
+  saveSyncState({ ...state, lastPushedTs, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() }, slot);
 }
 
-export async function pull() {
-  const state = loadSyncState();
+export async function pull(slot = getActiveSlot()) {
+  const state = loadSyncState(slot);
   if (!state.enabled || !state.syncSecret) return;
+  const learnerId = loadProfile(slot)?.learnerId ?? S.learnerId;
 
   // 常に全件取得する（差分取得はしない）。他端末からのリンクコード乗り換えでこの学習者IDへ
   // 事後的に付け替わったイベントはtsが過去のままのため、tsベースの差分取得では以後
   // 二度と取得できなくなる(Issue #35)。イベント数は少ないため全件取得の負荷は無視できる。
   try {
     const res = await fetch(`${SYNC_ENDPOINT}/sync?since=0`, {
-      headers: { Authorization: authHeader(state) },
+      headers: { Authorization: authHeader(state, learnerId) },
     });
     const workerVersionMismatch = readWorkerVersionMismatch(res);
     if (!res.ok) {
-      saveSyncState({ ...state, workerVersionMismatch, lastError: await errorTag(res) });
+      saveSyncState({ ...state, workerVersionMismatch, lastError: await errorTag(res) }, slot);
       return;
     }
     const data = await res.json();
     const events = Array.isArray(data.events) ? data.events : [];
-    if (events.length > 0) mergeAndSaveEvents(events);
-    saveSyncState({ ...state, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() });
+    if (events.length > 0) mergeAndSaveEvents(events, undefined, slot);
+    saveSyncState({ ...state, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() }, slot);
   } catch {
-    saveSyncState({ ...state, lastError: 'network_error' });
+    saveSyncState({ ...state, lastError: 'network_error' }, slot);
   }
 }
 
