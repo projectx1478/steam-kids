@@ -186,16 +186,24 @@ export async function ensureGuardianToken() {
 }
 
 // 現在の合言葉照合に成功した場合のみ変更する。エラーコードを返す（成功時はnull）。
+// 'server_failed'＝同期オンでサーバーへ反映できなかった（端末側は変えていない）。
 export async function changePasscode(currentPasscode, newPasscode) {
   const ok = await verifyPasscode(currentPasscode);
   if (!ok) return 'wrong_current';
   if (!newPasscode || newPasscode.length < MIN_LENGTH) return 'too_short';
-  await setPasscode(newPasscode);
-  try {
-    await postGuardian('/guardian/change', { current: currentPasscode, next: newPasscode });
-  } catch {
-    // オフライン・通信失敗。ローカル層の変更は既に成功しているため無視する
+  // 同期オン：サーバー更新を先に行い、changed:trueが返ったときだけ端末側を変える（Issue #860）。
+  // 失敗（オフライン・401・429等）は端末側を変えず、ずれを作らない。同期オフは端末側のみ。
+  const state = loadSyncState();
+  if (state.enabled && state.syncSecret) {
+    let data = null;
+    try {
+      data = await postGuardian('/guardian/change', { current: currentPasscode, next: newPasscode });
+    } catch {
+      // 通信失敗は data=null のまま server_failed へ
+    }
+    if (!data || data.changed !== true) return 'server_failed';
   }
+  await setPasscode(newPasscode);
   // passHashが変わり旧トークンはサーバー側で自動失効するため、キャッシュも破棄し次回取り直す
   cachedPasscode = newPasscode;
   serverToken = null;

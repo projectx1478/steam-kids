@@ -203,3 +203,25 @@ test('worker 保護者トークン: set/auth/レート制限/link/issue/change �
   // 13. 新パスコードで認証できる
   assert.equal((await call('/guardian/auth', { body: { passcode: 'newpass1' }, ip: 'after-change-ip' })).status, 200, '変更後の新パスコードで/guardian/authが200');
 });
+
+test('worker /guardian/change は /guardian/auth と同じ入れ物でレート制限される(Issue #860)', async () => {
+  const env = createFakeDB({
+    devices: [{ secretHash: await sha256Hex(DEVICE_SECRET), learnerId: LEARNER, createdAt: 0 }],
+    guardians: [{ learnerId: LEARNER, passHash: await sha256Hex('firstpass'), updatedAt: 0 }],
+  });
+  async function change(ip, current) {
+    const request = new Request(`${ENDPOINT}/guardian/change`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN, Authorization: `Bearer ${LEARNER}.${DEVICE_SECRET}`, 'CF-Connecting-IP': ip },
+      body: JSON.stringify({ current, next: 'newpass1' }),
+    });
+    return (await worker.fetch(request, env)).status;
+  }
+  const statuses = [];
+  for (let i = 0; i < 11; i++) statuses.push(await change('change-rl-ip', 'wrongpass'));
+  assert.equal(statuses.slice(0, 10).every((s) => s === 401), true, '1〜10回目は401(照合まで進む)');
+  assert.equal(statuses[10], 429, '11回目は429');
+  assert.equal(await change('change-rl-ip', 'firstpass'), 429, '正しい合言葉でも制限中は429で書き換えられない');
+  assert.equal(env.store.guardians[0].passHash, await sha256Hex('firstpass'), 'passHashは変わらない');
+});
+
