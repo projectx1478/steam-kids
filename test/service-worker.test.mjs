@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { unitsOf } from '../js/index-units.js';
+import { silentWavBase64 } from './bgm-dummy-audio.mjs';
 
 const code = readFileSync(new URL('../service-worker.js', import.meta.url), 'utf8');
 const origin = 'http://localhost';
@@ -246,4 +247,140 @@ test('service-worker: installはレッスン1件が404でも他を保存してre
   await assert.doesNotReject(waited);
   assert.equal(puts.includes(`./lessons/${first}.json`), false);
   assert.equal(puts.length > 2, true, '他の公開レッスンは保存される');
+});
+
+// ---- Issue #861: エラー応答（ok でない）は保存しない ----
+
+for (const [label, path] of [['レッスンJSON', '/lessons/cmd-01-susumu.json'], ['アプリシェル', '/app.js']]) {
+  for (const status of [404, 503]) {
+    test(`service-worker: ${label}が${status}ならcache.putせず、応答はそのまま返す`, async () => {
+      cachePutCalls.length = 0;
+      const h = makeFetchHandler(async () => new Response('err', { status }), fakeCaches);
+      const r = await fireWith(h, `${origin}${path}`, 'GET');
+      await new Promise((res) => setImmediate(res));
+      assert.equal(r.respondWithValue.status, status, '応答は今までどおり返す');
+      assert.equal(cachePutCalls.length, 0, 'エラー応答は保存しない');
+    });
+  }
+}
+
+// ---- Issue #862: 音源の Range 対応・全体保存（ダミー音源のみ。実音源には触れない） ----
+
+function loadPure() {
+  const f = new Function('self', 'fetch', 'caches', `${code}\nreturn { parseRange, respondRange };`);
+  return f(fakeSelf, stubFetch, fakeCaches);
+}
+const { parseRange, respondRange } = loadPure();
+
+test('parseRange: 通常・開始のみ・末尾n・範囲外・解釈不能', () => {
+  assert.deepEqual(parseRange('bytes=0-', 100), { start: 0, end: 99 });
+  assert.deepEqual(parseRange('bytes=10-19', 100), { start: 10, end: 19 });
+  assert.deepEqual(parseRange('bytes=90-500', 100), { start: 90, end: 99 }, 'endは全体サイズに切り詰める');
+  assert.deepEqual(parseRange('bytes=-10', 100), { start: 90, end: 99 });
+  assert.deepEqual(parseRange('bytes=-500', 100), { start: 0, end: 99 });
+  assert.equal(parseRange('bytes=100-', 100), null, '開始が末尾以降は範囲外');
+  assert.equal(parseRange('bytes=20-10', 100), null);
+  assert.equal(parseRange('bytes=0-0,5-9', 100), undefined, '複数範囲はRangeを無視');
+  assert.equal(parseRange('items=0-1', 100), undefined);
+  assert.equal(parseRange('bytes=-', 100), undefined);
+  assert.equal(parseRange(null, 100), undefined);
+});
+
+test('respondRange: 206にContent-Range・Content-Lengthが付き、中身は該当バイト', async () => {
+  const full = new Response(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), { status: 200, headers: { 'Content-Type': 'audio/ogg' } });
+  const r = await respondRange(full, 'bytes=2-5');
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get('content-range'), 'bytes 2-5/10');
+  assert.equal(r.headers.get('content-length'), '4');
+  assert.equal(r.headers.get('content-type'), 'audio/ogg');
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [2, 3, 4, 5]);
+});
+
+test('respondRange: 範囲外は416、解釈不能は200で全体', async () => {
+  const mk = () => new Response(new Uint8Array(10), { status: 200 });
+  const r416 = await respondRange(mk(), 'bytes=50-');
+  assert.equal(r416.status, 416);
+  assert.equal(r416.headers.get('content-range'), 'bytes */10');
+  const r200 = await respondRange(mk(), 'bytes=0-1,3-4');
+  assert.equal(r200.status, 200);
+  assert.equal((await r200.arrayBuffer()).byteLength, 10);
+});
+
+// 保存されたものを実際に返す疑似 caches（Range 付き要求の挙動を通しで確認する）
+function makeStoreCaches() {
+  const store = new Map();
+  const cache = {
+    put: async (req, res) => {
+      if (res.status === 206) throw new TypeError('Partial response (status code 206) is unsupported');
+      store.set(typeof req === 'string' ? req : req.url, await res.arrayBuffer());
+    },
+  };
+  return {
+    store,
+    open: async () => cache,
+    match: async (req) => {
+      const k = typeof req === 'string' ? req : req.url;
+      return store.has(k) ? new Response(store.get(k).slice(0), { status: 200, headers: { 'Content-Type': 'audio/wav' } }) : undefined;
+    },
+  };
+}
+
+async function fireAudio(handler, url, range) {
+  let p = null;
+  const headers = range ? { Range: range } : {};
+  handler({ request: new Request(url, { headers }), respondWith: (x) => { p = x; } });
+  return p;
+}
+
+const dummyBytes = Buffer.from(silentWavBase64(0.1), 'base64');
+
+test('service-worker: audioのRange付き要求でも、Rangeなしの全体をfetchして200で保存し、応答は206', async () => {
+  const urls = [];
+  const sc = makeStoreCaches();
+  const h = makeFetchHandler(async (input) => {
+    const req = typeof input === 'string' ? new Request(input) : input;
+    urls.push({ url: req.url, range: req.headers.get('range') });
+    return new Response(dummyBytes, { status: 200, headers: { 'Content-Type': 'audio/wav' } });
+  }, sc);
+  const u = `${origin}/audio/title.ogg`;
+  const r = await fireAudio(h, u, 'bytes=0-');
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get('content-range'), `bytes 0-${dummyBytes.length - 1}/${dummyBytes.length}`);
+  assert.equal(r.headers.get('content-length'), String(dummyBytes.length));
+  assert.deepEqual(urls, [{ url: u, range: null }], '取得はRangeなしの1回だけ');
+  assert.equal(sc.store.has(u), true, '全体がキャッシュに保存される');
+  assert.equal(sc.store.get(u).byteLength, dummyBytes.length);
+  // 保存後：Rangeなしは200、Range付きは206。どちらもfetchしない
+  const r2 = await fireAudio(h, u);
+  assert.equal(r2.status, 200);
+  assert.equal((await r2.arrayBuffer()).byteLength, dummyBytes.length);
+  const r3 = await fireAudio(h, u, 'bytes=4-11');
+  assert.equal(r3.status, 206);
+  assert.equal(r3.headers.get('content-range'), `bytes 4-11/${dummyBytes.length}`);
+  assert.equal((await r3.arrayBuffer()).byteLength, 8);
+  assert.equal(urls.length, 1, '保存後は再取得しない');
+});
+
+test('service-worker: audioの同時要求は取得を1回にまとめる', async () => {
+  let count = 0;
+  const sc = makeStoreCaches();
+  const h = makeFetchHandler(async () => {
+    count++;
+    await new Promise((res) => setImmediate(res));
+    return new Response(dummyBytes, { status: 200 });
+  }, { ...sc, match: async () => undefined });
+  const u = `${origin}/audio/play_logic.ogg`;
+  const [a, b] = await Promise.all([fireAudio(h, u, 'bytes=0-'), fireAudio(h, u)]);
+  assert.equal(count, 1, '重複して取得しない');
+  assert.equal(a.status, 206);
+  assert.equal(b.status, 200);
+  assert.equal((await b.arrayBuffer()).byteLength, dummyBytes.length);
+});
+
+test('service-worker: audioが404のRange付き要求はそのまま404で、保存しない', async () => {
+  const sc = makeStoreCaches();
+  const h = makeFetchHandler(async () => new Response('nf', { status: 404 }), sc);
+  const r = await fireAudio(h, `${origin}/audio/x.ogg`, 'bytes=0-');
+  assert.equal(r.status, 404);
+  assert.equal(sc.store.size, 0);
 });
