@@ -25,6 +25,7 @@ kids-player（出典コミット`74adf54`）の`service-worker.js`から移植�
 | クロスオリジン(同期API) | 即return（`respondWith`を呼ばない）。SWから再発行せずブラウザに任せる。古い同期結果を誤って返さないため |
 | `lessons/*.json` | ネットワーク優先（`cache: "no-cache"`でHTTPキャッシュ迂回）、失敗時のみキャッシュへフォールバック |
 | 同一オリジンのアプリシェル | ネットワーク優先。`fetch(request, { cache: "no-cache" })` |
+| lessons・アプリシェルの保存 | `response.ok`のときだけ`cache.put`（404・5xxで保存済みの版を上書きしない。Issue #861） |
 | ページ遷移（request.mode が navigate）のオフライン時 | caches.match を ignoreSearch: true で引く（?view=map・?lesson= を index.html で返す。Issue #738） |
 | オフライン・未キャッシュ | `caches.match()`の結果を`cached \|\| Response.error()`で返す（`undefined`を`respondWith`に渡さない） |
 
@@ -44,6 +45,7 @@ BGM音源（`audio/*.ogg`、MusMus）は**`APP_SHELL`に入れない**。`cache.
 同名更新の再検証はしない）。オフラインではキャッシュ済みの音源のみ再生する。
 `install`の挙動は変えない。
 音源は版の付かない別キャッシュ（steam-kids-audio）に保存し、版が変わってもactivateで消さない。
+メディア要素は`Range`付きで取りに行き206が返るが、Cache APIは206を保存できない。そのため保存用には**Rangeなしの`fetch(url)`で全体（200）**を取って保存し（同一URLの取得中は1回にまとめる）、Range付き要求には保存した全体から206（`Content-Range`・`Content-Length`付き）、Rangeなしには200を返す（Issue #862）。
 
 ## 版数管理
 
