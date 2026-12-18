@@ -6,6 +6,8 @@ import { loadSyncState, saveSyncState, loadProfile, saveProfile, loadEvents, mer
 import { ensureGuardianToken } from './guardian.js';
 
 const PUSH_BATCH_SIZE = 500;
+// pullのページ送りの上限（暴走防止。1ページ最大1000件なので5万件まで）。
+const MAX_PULL_PAGES = 50;
 // Workerの WORKER_VERSION（workers/steam-kids-sync/src/index.js）と同じ値にする。
 // API仕様を変えるPRでは両方を必ず同時に更新する（Issue #29。運用ルールは docs/design-sync.md 参照）。
 export const EXPECTED_WORKER_VERSION = 'steam-kids-sync-v2';
@@ -14,6 +16,10 @@ export const EXPECTED_WORKER_VERSION = 'steam-kids-sync-v2';
 // Workerデプロイ(手動wrangler deploy)の非対称により「クライアントだけ新しい」状態を検知する。
 function readWorkerVersionMismatch(res) {
   return res.headers.get('X-Worker-Version') !== EXPECTED_WORKER_VERSION;
+}
+
+function pageQuery(last) {
+  return `since=${last.ts}&afterId=${encodeURIComponent(last.eventId)}`;
 }
 
 function generateSecret() {
@@ -102,20 +108,31 @@ export async function pull() {
 
   // 常に全件取得する（差分取得はしない）。他端末からのリンクコード乗り換えでこの学習者IDへ
   // 事後的に付け替わったイベントはtsが過去のままのため、tsベースの差分取得では以後
-  // 二度と取得できなくなる(Issue #35)。イベント数は少ないため全件取得の負荷は無視できる。
+  // 二度と取得できなくなる(Issue #35)。1ページ上限（Worker側1000件）を超える分は、
+  // (ts, eventId) のキーでページ送りして取り切る(Issue #858)。
   try {
-    const res = await fetch(`${SYNC_ENDPOINT}/sync?since=0`, {
-      headers: { Authorization: authHeader(state) },
-    });
-    const workerVersionMismatch = readWorkerVersionMismatch(res);
-    if (!res.ok) {
-      saveSyncState({ ...state, workerVersionMismatch, lastError: await errorTag(res) });
-      return;
+    let query = 'since=0';
+    for (let page = 0; page < MAX_PULL_PAGES; page++) {
+      const res = await fetch(`${SYNC_ENDPOINT}/sync?${query}`, {
+        headers: { Authorization: authHeader(state) },
+      });
+      const workerVersionMismatch = readWorkerVersionMismatch(res);
+      if (!res.ok) {
+        saveSyncState({ ...state, workerVersionMismatch, lastError: await errorTag(res) });
+        return;
+      }
+      const data = await res.json();
+      const events = Array.isArray(data.events) ? data.events : [];
+      if (events.length > 0) mergeAndSaveEvents(events);
+      const last = events[events.length - 1];
+      // 続きが無い（短いページ）・進捗が無い（旧Workerが同じページを返す）なら止める
+      if (data.hasMore !== true || !last || query === pageQuery(last)) {
+        saveSyncState({ ...state, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() });
+        return;
+      }
+      query = pageQuery(last);
     }
-    const data = await res.json();
-    const events = Array.isArray(data.events) ? data.events : [];
-    if (events.length > 0) mergeAndSaveEvents(events);
-    saveSyncState({ ...state, workerVersionMismatch, lastError: null, lastSyncedAt: Date.now() });
+    saveSyncState({ ...state, lastError: null, lastSyncedAt: Date.now() });
   } catch {
     saveSyncState({ ...state, lastError: 'network_error' });
   }

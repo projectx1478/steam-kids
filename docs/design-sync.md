@@ -19,9 +19,8 @@ P3着手時に読む。バックエンドは決定済み（下記）。
 本アプリの利用規模（1学習者あたり数十〜数百件/年オーダー）では全件取得の通信量は無視できるため、
 差分取得は行わない。
 
-**既知の制約**: サーバーの`GET /sync`は最大1000件・`ts`昇順で返す（下記API参照）。総イベント数が
-1000件を超える学習者は常に最古1000件のみが返り、新しいイベントを取りこぼす。現状の利用規模では
-非現実的だが、解消していない（別Issue化を検討）。
+**ページ送り（Issue #858）**: `GET /sync`は1ページ最大1000件。`pull()`は`since=0`から始め、応答の`hasMore: true`の間
+`since=<最後のts>&afterId=<最後のeventId>`で続きを取る（上限50ページ）。`hasMore`の無い旧Workerなら1回で止まる。
 
 ## 複数端末の紐付け（リンクコード方式）
 
@@ -98,7 +97,7 @@ CREATE TABLE guardians (learnerId TEXT PRIMARY KEY, passHash TEXT NOT NULL, upda
 | --- | --- | --- | --- |
 | POST | `/register` | 無 | `{ learnerId, syncSecret }`。既存`learnerId`はハッシュ一致時のみ200、不一致は403 |
 | POST | `/sync` | 有 | `{ events[] }` を`INSERT OR IGNORE`。`{ acceptedCount }`を返す。500件/512KB超は413 |
-| GET | `/sync?since=<ts>` | 有 | `ts >= since`のイベントを`ts`昇順、最大1000件。クライアントは常に`since=0`で呼ぶ（上記「pullが差分取得をしない理由」参照） |
+| GET | `/sync?since=<ts>[&afterId=<eventId>]` | 有 | `afterId`無し：`ts >= since`。有り：`(ts, eventId)`が`(since, afterId)`より後。`ts, eventId`昇順で最大1000件、応答`{events, hasMore}`。クライアントは`since=0`から始めて`hasMore`の間ページ送りする（上記参照） |
 | POST | `/link/issue` | 有 + `X-Guardian-Token` | `{ code, expiresAt }`。6文字・24h・1回限り。トークン無し/期限切れは401 |
 | POST | `/link/redeem` | 無 | `{ code, syncSecret }` → `{ learnerId }`。期限切れ・使用済みは410。既に別の`learnerId`へ同期済みの端末は発行元へ付け替える（上記「乗り換え」参照） |
 | POST | `/guardian/set` | 有 | `{ passcode }` → `{ set }`。未設定時のみ`passHash`（SHA-256）を保存。設定済みなら`set: false`で何もしない |
