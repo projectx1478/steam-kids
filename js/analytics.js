@@ -1,4 +1,6 @@
 // 学習ログの集計と詰まりアラート判定の純粋関数。DOM・localStorageに触れない。
+import { localDateKey } from './gate-date.js';
+
 const RETRY_ALERT_THRESHOLD = 3;
 const DWELL_ALERT_RATIO = 2;
 const MIN_DWELL_SAMPLES_FOR_ALERT = 3;
@@ -83,17 +85,19 @@ function computeAbandonedStepId(sortedLessonEvents) {
   return lastAbandon ? lastAbandon.stepId : null;
 }
 
-// now を含む直近7日分を日別（UTC日付）に集計する。0件の日も欠かさず含める。
+// now を含む直近7日分を日別（端末のローカル日付。Issue #863）に集計する。0件の日も欠かさず含める。
 function computeRecentDays(events, now) {
   const days = [];
   for (let i = RECENT_DAYS - 1; i >= 0; i -= 1) {
-    days.push({ date: new Date(now - i * DAY_MS).toISOString().slice(0, 10), count: 0 });
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    days.push({ date: localDateKey(d), count: 0 });
   }
   const indexByDate = new Map(days.map((d, i) => [d.date, i]));
   const cutoff = now - RECENT_DAYS * DAY_MS;
   for (const e of events) {
     if (e.ts < cutoff || e.ts > now) continue;
-    const idx = indexByDate.get(new Date(e.ts).toISOString().slice(0, 10));
+    const idx = indexByDate.get(localDateKey(new Date(e.ts)));
     if (idx !== undefined) days[idx].count += 1;
   }
   return days;

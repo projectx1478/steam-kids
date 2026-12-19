@@ -271,16 +271,18 @@ async function renderLessonCard(lessonId, lesson, { practiceIds = [] } = {}) {
   return card;
 }
 
-async function renderLessonsSection(root, lessons, { practiceIds = [] } = {}) {
-  root.innerHTML = '';
+// DOMの外（fragment）で組み、最後に一度で入れ替える。isStale()が真なら（後から始まった描画がある）捨てる（Issue #859）。
+async function renderLessonsSection(root, lessons, { practiceIds = [], isStale = () => false } = {}) {
+  const frag = document.createDocumentFragment();
   const entries = Object.entries(lessons);
   if (entries.length === 0) {
-    root.appendChild(el('p', 'text-slate-500 text-center py-8', 'まだ記録がありません'));
-    return;
+    frag.appendChild(el('p', 'text-slate-500 text-center py-8', 'まだ記録がありません'));
   }
   for (const [lessonId, lesson] of entries) {
-    root.appendChild(await renderLessonCard(lessonId, lesson, { practiceIds }));
+    frag.appendChild(await renderLessonCard(lessonId, lesson, { practiceIds }));
   }
+  if (isStale()) return;
+  root.replaceChildren(frag);
 }
 
 // lessons/index.json の longTrialIds（長尺試作）と practiceIds（れんしゅう）。読めなければ両方空（従来どおりの表示）。
@@ -299,14 +301,23 @@ async function loadIndexIds() {
   }
 }
 
+// 描画の世代番号。await のあいだにタブ切替などで次の描画が始まったら、古い描画は結果を捨てる（Issue #859）。
+let renderGeneration = 0;
+
 async function renderDashboard() {
-  if (loadSyncState().enabled) {
-    await push();
-    await pull();
+  const generation = ++renderGeneration;
+  const isStale = () => generation !== renderGeneration;
+  // 同期は始めた時点のスロットへ保存する。途中でタブを切り替えても別スロットのキーは変わらない。
+  const slot = getActiveSlot();
+  if (loadSyncState(slot).enabled) {
+    await push(slot);
+    await pull(slot);
   }
+  if (isStale()) return;
 
   const events = loadEvents();
   const { longTrialIds, practiceIds } = await loadIndexIds();
+  if (isStale()) return;
   const result = summarize(events, Date.now(), { longTrialIds });
 
   renderWorkerVersionBanner(document.getElementById('worker-version-banner'), loadSyncState().workerVersionMismatch);
@@ -314,7 +325,7 @@ async function renderDashboard() {
   renderProfileSection(document.getElementById('profile-section'));
   renderSyncSection(document.getElementById('sync-section'), { onChange: renderDashboard });
   renderRecentSection(document.getElementById('recent-section'), result.recentDays);
-  await renderLessonsSection(document.getElementById('lessons-section'), result.lessons, { practiceIds });
+  await renderLessonsSection(document.getElementById('lessons-section'), result.lessons, { practiceIds, isStale });
   document.getElementById('version-footer').textContent = APP_VERSION;
 }
 

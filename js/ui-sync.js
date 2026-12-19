@@ -107,14 +107,17 @@ function renderPasscodeChangeForm(root) {
   root.appendChild(wrap);
 }
 
+// リンクコードの残り時間のタイマー。renderSyncSection を呼び直しても動くのは1つだけにする（Issue #863）。
+let remainingIntervalId = null;
+
+function stopRemainingInterval() {
+  if (remainingIntervalId) clearInterval(remainingIntervalId);
+  remainingIntervalId = null;
+}
+
 export function renderSyncSection(root, { onChange } = {}) {
   let issuedCode = null;
-  let remainingIntervalId = null;
-
-  function stopRemainingInterval() {
-    if (remainingIntervalId) clearInterval(remainingIntervalId);
-    remainingIntervalId = null;
-  }
+  stopRemainingInterval();
 
   function draw() {
     stopRemainingInterval();

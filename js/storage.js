@@ -344,8 +344,10 @@ export function markUnitEndSeenStored(unitId) {
   }
 }
 
-export function loadEvents() {
-  return readEvents(getActiveSlot());
+// slotは省略するとアクティブスロット。同期（js/sync.js）は始めた時点のスロットを渡し、通信の途中で
+// タブが切り替わっても保存先が変わらないようにする（Issue #859）。
+export function loadEvents(slot = getActiveSlot()) {
+  return readEvents(slot);
 }
 
 export function appendEvent(event) {
@@ -355,24 +357,24 @@ export function appendEvent(event) {
   writeJSON(keyFor('events', getActiveSlot()), events);
 }
 
-export function loadProfile() {
-  return readProfile(getActiveSlot());
+export function loadProfile(slot = getActiveSlot()) {
+  return readProfile(slot);
 }
 
 export function saveProfile(profile) {
   writeJSON(keyFor('profile', getActiveSlot()), profile);
 }
 
-export function loadSyncState() {
-  return readSyncState(getActiveSlot());
+export function loadSyncState(slot = getActiveSlot()) {
+  return readSyncState(slot);
 }
 
-export function saveSyncState(state) {
-  writeJSON(keyFor('sync', getActiveSlot()), state);
+export function saveSyncState(state, slot = getActiveSlot()) {
+  writeJSON(keyFor('sync', slot), state);
 }
 
-export function mergeAndSaveEvents(incoming, max = MAX_EVENTS) {
-  const merged = mergeEvents(loadEvents(), incoming, max);
-  writeJSON(keyFor('events', getActiveSlot()), merged);
+export function mergeAndSaveEvents(incoming, max = MAX_EVENTS, slot = getActiveSlot()) {
+  const merged = mergeEvents(readEvents(slot), incoming, max);
+  writeJSON(keyFor('events', slot), merged);
   return merged;
 }

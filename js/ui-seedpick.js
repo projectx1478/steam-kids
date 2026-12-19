@@ -13,16 +13,16 @@ export function renderSeedPick(root, step) {
   if (slots.every((d) => d !== '')) cursor = 0;
 
   const question = document.createElement('p');
-  question.className = 'status-bar text-center text-xl font-bold my-3'; // allow-component:screen たねえらびの問い文で、操作画面の枠（盤面・パネル）ではないため対象外
+  question.className = 'status-bar text-center text-xl font-bold my-1'; // allow-component:screen たねえらびの問い文で、操作画面の枠（盤面・パネル）ではないため対象外
   question.textContent = step.text;
   root.appendChild(question);
 
   const slotRow = document.createElement('div');
-  slotRow.className = 'seed-slots flex justify-center gap-2 my-3';
+  slotRow.className = 'seed-slots flex justify-center gap-2 my-1';
   root.appendChild(slotRow);
 
   const keypad = document.createElement('div');
-  keypad.className = 'seed-keypad grid grid-cols-3 gap-2 justify-items-center mx-auto my-3 w-fit';
+  keypad.className = 'seed-keypad grid grid-cols-3 gap-2 justify-items-center mx-auto my-1 w-fit';
   root.appendChild(keypad);
 
   const startBtn = createPrimaryButton('スタート', () => {
