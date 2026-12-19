@@ -88,3 +88,50 @@ test('sync: 同期が無効な端末はfetchしない', async () => {
 
   assert.equal(fetchCalled, false, '同期未有効ではfetchが発生しない');
 });
+
+test('sync: pullはhasMoreの間 since+afterId でページ送りし全件そろえる(Issue #858)', async () => {
+  setSyncState({ enabled: true, syncSecret: 'a'.repeat(32), lastPushedTs: 0, lastError: null });
+  const queries = [];
+  handler = (method, url) => {
+    if (method !== 'GET') return { acceptedCount: 0 };
+    const q = new URL(url).searchParams;
+    queries.push(`${q.get('since')}|${q.get('afterId')}`);
+    if (q.get('afterId') === null) return { events: [evt('p1', 'clear', 100), evt('p2', 'clear', 200)], hasMore: true };
+    if (q.get('afterId') === 'p2') return { events: [evt('p3', 'clear', 200), evt('p4', 'clear', 300)], hasMore: true };
+    return { events: [evt('p5', 'clear', 400)], hasMore: false };
+  };
+  await pull();
+  assert.deepEqual(queries, ['0|null', '200|p2', '300|p4']);
+  const ids = getEvents().map((e) => e.eventId);
+  for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) assert.equal(ids.includes(id), true, `${id}がそろう`);
+  assert.equal(getSyncState().lastError, null);
+});
+
+test('sync: hasMoreが無い応答(旧Worker)は1回で止まる／同じページを返し続けても上限で止まる', async () => {
+  setSyncState({ enabled: true, syncSecret: 'a'.repeat(32), lastPushedTs: 0, lastError: null });
+  let calls = 0;
+  handler = (method) => {
+    if (method !== 'GET') return { acceptedCount: 0 };
+    calls++;
+    return { events: [evt('q1', 'clear', 100)] };
+  };
+  await pull();
+  assert.equal(calls, 1, 'hasMore無しは続きを取りに行かない');
+
+  calls = 0;
+  handler = (method) => {
+    if (method !== 'GET') return { acceptedCount: 0 };
+    calls++;
+    return { events: [evt('q1', 'clear', 100)], hasMore: true };
+  };
+  await pull();
+  assert.equal(calls <= 2, true, '進捗が無ければ打ち切る');
+
+  calls = 0;
+  handler = (method, url) => {
+    if (method !== 'GET') return { acceptedCount: 0 };
+    return { events: [evt(`z${calls++}`, 'clear', calls)], hasMore: true };
+  };
+  await pull();
+  assert.equal(calls, 50, 'ループ上限(50ページ)で止まる');
+});

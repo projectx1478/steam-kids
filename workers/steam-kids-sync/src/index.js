@@ -255,17 +255,22 @@ async function handleSyncPost(request, env, origin, learnerId) {
   return json({ acceptedCount }, 200, origin);
 }
 
+// keysetページ送り（Issue #858）。afterId無し＝従来どおり ts >= since。afterId有り＝
+// (ts, eventId) が (since, afterId) より後のものだけを返す。上限+1件読んで続きの有無(hasMore)を返す。
 async function handleSyncGet(request, env, origin, learnerId) {
   const url = new URL(request.url);
   const sinceParam = Number(url.searchParams.get('since'));
   const since = Number.isFinite(sinceParam) ? sinceParam : 0;
-  const { results } = await env.DB.prepare(
-    'SELECT eventId, learnerId, lessonId, stepId, type, ts, payload FROM events ' +
-      'WHERE learnerId = ? AND ts >= ? ORDER BY ts ASC LIMIT ?'
-  )
-    .bind(learnerId, since, MAX_PULL_EVENTS)
-    .all();
-  const events = results.map((row) => ({
+  const afterId = url.searchParams.get('afterId');
+  const cols = 'SELECT eventId, learnerId, lessonId, stepId, type, ts, payload FROM events WHERE learnerId = ? AND ';
+  const order = ' ORDER BY ts ASC, eventId ASC LIMIT ?';
+  const stmt = afterId
+    ? env.DB.prepare(cols + '(ts > ? OR (ts = ? AND eventId > ?))' + order).bind(
+        learnerId, since, since, afterId, MAX_PULL_EVENTS + 1)
+    : env.DB.prepare(cols + 'ts >= ?' + order).bind(learnerId, since, MAX_PULL_EVENTS + 1);
+  const { results } = await stmt.all();
+  const hasMore = results.length > MAX_PULL_EVENTS;
+  const events = results.slice(0, MAX_PULL_EVENTS).map((row) => ({
     eventId: row.eventId,
     learnerId: row.learnerId,
     lessonId: row.lessonId,
@@ -274,7 +279,7 @@ async function handleSyncGet(request, env, origin, learnerId) {
     ts: row.ts,
     payload: JSON.parse(row.payload || '{}'),
   }));
-  return json({ events }, 200, origin);
+  return json({ events, hasMore }, 200, origin);
 }
 
 // 未設定時のみpassHashを保存する（保護者ゲート初回設定時にサーバー側へ伝播する。Issue #38）。
@@ -340,6 +345,12 @@ async function handleGuardianAuth(request, env, origin, learnerId) {
 // 現在の合言葉照合に成功した場合のみpassHashを更新する。鍵にpassHashを流用しているため、
 // この更新だけで変更前に発行済みのトークンは自動的に失効する。
 async function handleGuardianChange(request, env, origin, learnerId) {
+  // /guardian/auth と同じ入れ物。総当たりの抜け道にしない（Issue #860）。
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!(await checkRateLimit(env, 'guardian_auth', ip))) {
+    return errorResponse('too_many_requests', 429, origin);
+  }
+
   let body;
   try {
     body = await request.json();

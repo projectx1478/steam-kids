@@ -20,6 +20,7 @@ const ERROR_LABELS = {
 const CHANGE_ERROR_LABELS = {
   wrong_current: '現在の合言葉が違います',
   too_short: `新しい合言葉は${MIN_LENGTH}文字以上にしてください`,
+  server_failed: 'つながらないので かえられませんでした',
 };
 
 function errorMessage(code) {

@@ -166,6 +166,73 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Range ヘッダ（"bytes=a-b"・"bytes=a-"・"bytes=-n"）を全体サイズ size に対して解釈する。
+// 戻り値：{ start, end }（end は含む）／null＝範囲外（416）／undefined＝解釈できない・複数範囲（Range を無視して200で全体）。
+function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? "").trim());
+  if (!m || (m[1] === "" && m[2] === "")) return undefined;
+  let start;
+  let end;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0) return null;
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return null;
+  return { start, end };
+}
+
+// 全体の応答（200）から Range 要求への応答を組み立てる（206／範囲外は416／解釈不能は200で全体）。
+async function respondRange(full, rangeHeader) {
+  const body = await full.arrayBuffer();
+  const size = body.byteLength;
+  const type = full.headers.get("content-type") || "application/octet-stream";
+  const range = parseRange(rangeHeader, size);
+  if (range === undefined) {
+    return new Response(body, { status: 200, headers: { "Content-Type": type, "Content-Length": String(size), "Accept-Ranges": "bytes" } });
+  }
+  if (range === null) {
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}`, "Accept-Ranges": "bytes" } });
+  }
+  const part = body.slice(range.start, range.end + 1);
+  return new Response(part, {
+    status: 206,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(part.byteLength),
+      "Content-Range": `bytes ${range.start}-${range.end}/${size}`,
+      "Accept-Ranges": "bytes",
+    },
+  });
+}
+
+// 音源の全体（Range なし）を取って保存する。同じ URL の取得中は同じ Promise を共有し、重複取得を避ける。
+// 返す Response は共有なので、使う側は clone する。200 のときだけ保存する（404・206 は保存しない）。
+const audioInflight = new Map();
+function fetchAudioOnce(url) {
+  let p = audioInflight.get(url);
+  if (p) return p;
+  p = fetch(url)
+    .then(async (res) => {
+      if (res.status === 200) {
+        try {
+          const cache = await caches.open(AUDIO_CACHE_NAME);
+          await cache.put(new Request(url), res.clone());
+        } catch {
+          // 保存の失敗は再生を止めない
+        }
+      }
+      return res;
+    })
+    .finally(() => audioInflight.delete(url));
+  audioInflight.set(url, p);
+  return p;
+}
+
 self.addEventListener("fetch", (event) => {
   // Cache APIはGET以外を受け付けないため素通しする(同期APIへのPOST等)
   if (event.request.method !== "GET") return;
@@ -183,8 +250,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request, { cache: "no-cache" })
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone).catch(() => {}));
+          // エラー応答（404・5xx・opaque）で正しい保存済みの版を上書きしない（Issue #861）
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone).catch(() => {}));
+          }
           return response;
         })
         .catch(() => caches.match(event.request).then((cached) => cached || Response.error()))
@@ -194,18 +264,15 @@ self.addEventListener("fetch", (event) => {
 
   // BGM音源（audio/）はAPP_SHELLに入れず、初回再生時に遅延保存（docs/caching.md。Issue #378 段2）。
   // 容量を抑え・installを壊さないため。キャッシュ優先（配布物の音源は同名更新のため再検証しない）。
+  // メディア要素は Range 付きで取りに行き 206 が返るが、Cache API は 206 を保存できない。
+  // そのため保存用には Range なしで全体（200）を取り、Range 付き要求には保存した全体から 206 を組み立てる（Issue #862）。
   if (url.includes("/audio/")) {
+    const rangeHeader = event.request.headers.get("range");
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(AUDIO_CACHE_NAME).then((cache) => cache.put(event.request, clone).catch(() => {}));
-          }
-          return response;
-        });
-      })
+      caches
+        .match(url)
+        .then((cached) => cached || fetchAudioOnce(url).then((res) => res.clone()))
+        .then((res) => (rangeHeader && res.status === 200 ? respondRange(res, rangeHeader) : res))
     );
     return;
   }
@@ -215,8 +282,10 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request, { cache: "no-cache" })
       .then((response) => {
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone).catch(() => {}));
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone).catch(() => {}));
+        }
         return response;
       })
       .catch(() =>
