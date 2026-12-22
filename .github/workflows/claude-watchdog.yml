@@ -1,0 +1,65 @@
+name: claude-watchdog
+
+# 自動実装の列が「着手中」の印（agent:claude）の付けっぱなしで止まったときの保険（#871）。AIは使わない。
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: claude-watchdog
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+
+            // 1. claude-implement が動いている（待ちを含む）間は何もしない
+            const busy = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
+            for (const status of busy) {
+              const runs = (await github.rest.actions.listWorkflowRuns({owner, repo, workflow_id: 'claude-implement.yml', status, per_page: 1})).data;
+              if (runs.total_count > 0) { core.info(`claude-implement が ${status}。何もしない`); return; }
+            }
+
+            // 2. agent:claude が付いたオープンIssue
+            const issues = (await github.paginate(github.rest.issues.listForRepo, {owner, repo, state: 'open', labels: 'agent:claude', per_page: 100}))
+              // 手元のセッションが付けた印は外さない（自動実行の対象は ready・design だけ）
+              .filter((i) => !i.pull_request && i.labels.some((l) => l.name === 'ready' || l.name === 'design'));
+            if (!issues.length) { core.info('agent:claude の Issue なし'); return; }
+
+            // 3. 対応するオープンPR（本文に #番号、またはブランチ名に番号）があるIssueは止まりではないので飛ばす
+            const prs = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
+            const hasPr = (n) => prs.some((p) => new RegExp(`#${n}\\b`).test(p.body || '') || new RegExp(`(^|\\D)${n}(\\D|$)`).test(p.head.ref));
+
+            let removed = 0;
+            for (const i of issues) {
+              if (hasPr(i.number)) { core.info(`#${i.number}：対応するPRがあるので飛ばす`); continue; }
+              // 4. 最後に agent:claude が付いてから60分以上たったものだけ外す（付けた直後の誤判定を防ぐ）
+              const events = await github.paginate(github.rest.issues.listEvents, {owner, repo, issue_number: i.number, per_page: 100});
+              const labeled = events.filter((e) => e.event === 'labeled' && e.label && e.label.name === 'agent:claude').pop();
+              const mins = labeled ? (Date.now() - new Date(labeled.created_at).getTime()) / 60000 : Infinity;
+              if (mins < 60) { core.info(`#${i.number}：印が付いてから${Math.round(mins)}分。まだ待つ`); continue; }
+              try { await github.rest.issues.removeLabel({owner, repo, issue_number: i.number, name: 'agent:claude'}); }
+              catch (e) { core.info(`#${i.number} のラベル除去: ${e.message}`); continue; }
+              await github.rest.issues.createComment({owner, repo, issue_number: i.number,
+                body: '見張り：実行中の自動実装も対応するPRも無いまま、着手の印 `agent:claude` が60分以上残っていたので外しました（`ready`・`design` はそのまま）。'});
+              removed++;
+            }
+
+            // 5. 1件でも外したら、自動実装を1回だけ起動する
+            if (removed) {
+              const def = (await github.rest.repos.get({owner, repo})).data.default_branch;
+              await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'claude-implement.yml', ref: def});
+              core.info(`${removed}件の印を外し、claude-implement を起動した`);
+            } else core.info('外した印なし');

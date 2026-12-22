@@ -1,0 +1,350 @@
+name: claude-implement
+
+# ready のIssueは Sonnet で実装し、design のIssueは Opus で docs/design/ の設計書を書いて、下書きPRを作る。
+# 1件ずつ、design を先に、番号の若い順。審査と CI を通った PR だけ auto-merge ラベルを付け、
+# マージは auto-merge.yml に任せる（docs/agents/local.md）。
+# 判定の本体は .github/scripts/auto-flow.cjs（テストは test/auto-flow.test.mjs）。
+# 着手中の印は既存の agent:claude ラベル（AGENTS.md「並行作業の衝突回避」のロック）。
+# agent:claude の付いたオープンIssueがある間は次に進まない（PRがマージされてIssueが閉じたら次へ）。
+# 必要なシークレット：CLAUDE_CODE_OAUTH_TOKEN。Claude GitHub App がこのリポジトリに入っていること。
+
+on:
+  issues:
+    types: [labeled]
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # PRマージで起動する「印を外す」実行はPRごとに分け、続けてマージされても待機中の実行が取り消されないようにする
+  group: ${{ github.event_name == 'pull_request' && format('claude-implement-pr-{0}', github.event.pull_request.number) || 'claude-implement' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+  id-token: write
+  checks: read
+  statuses: read
+
+jobs:
+  pick:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && (github.event.label.name == 'ready' || github.event.label.name == 'design')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.pick.outputs.number }}
+      kind: ${{ steps.pick.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - id: pick
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+
+            // PRマージで起動した実行は実装しない（PRの文脈では restrict_untrusted_prs で拒否されるため）。
+            // workflow_dispatch で起動し直し、実装はその実行に任せる（GITHUB_TOKEN からの dispatch は例外的に許される）
+            if (context.eventName === 'pull_request') {
+              // 分割実装の途中のPR（Refs #N）がマージされたら、同じIssueの次の1本へ進めるよう着手の印を外す
+              // コード（`…`・```…```）の中の「Closes #N」はGitHubもIssueを閉じないので、数えない
+              const body = (context.payload.pull_request.body || '').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+              const closed = new Set([...body.matchAll(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)].map((x) => Number(x[1])));
+              for (const m of body.matchAll(/\brefs?\s+#(\d+)/gi)) {
+                const n = Number(m[1]);
+                if (closed.has(n)) continue;
+                try { await github.rest.issues.removeLabel({owner, repo, issue_number: n, name: 'agent:claude'}); }
+                catch (e) { core.info(`#${n} のラベル除去: ${e.message}`); }
+              }
+              await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'claude-implement.yml', ref: 'main'});
+              core.info('workflow_dispatch で起動し直した。この実行は実装しない');
+              core.setOutput('number', '');
+              return;
+            }
+
+            const {pickCandidate, labelNames} = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/auto-flow.cjs`);
+            const issues = await github.paginate(github.rest.issues.listForRepo, {owner, repo, state: 'open', per_page: 100});
+            const openPrs = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
+            const waitFiles = [];
+            for (const p of openPrs.filter((p) => labelNames(p).includes('human-merge'))) {
+              const fs = await github.paginate(github.rest.pulls.listFiles, {owner, repo, pull_number: p.number, per_page: 100});
+              waitFiles.push(...fs.map((f) => f.filename));
+            }
+            const mergedBody = context.payload.pull_request?.body || '';
+            const c = pickCandidate({issues, openPrs, waitFiles, mergedBody, log: core.info});
+            if (!c) {
+              core.info('対象のIssueなし');
+              core.setOutput('number', '');
+              return;
+            }
+            core.info(`対象：#${c.number} ${c.title}（${c.kind}）`);
+            core.setOutput('number', String(c.number));
+            core.setOutput('kind', c.kind);
+
+  implement:
+    needs: pick
+    if: needs.pick.outputs.number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      ISSUE: ${{ needs.pick.outputs.number }}
+      KIND: ${{ needs.pick.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 着手の印（agent:claude）を付ける
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.addLabels({...context.repo, issue_number: Number(process.env.ISSUE), labels: ['agent:claude']});
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 依存関係（ブラウザは入れない。E2E は CI で実行する）
+        if: env.KIND != 'design'
+        run: npm install --no-audit --no-fund --no-package-lock
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: プロンプトを選ぶ（design は設計用、他は実装用）
+        id: prompt
+        run: |
+          if [ "$KIND" = "design" ]; then
+            {
+              echo 'text<<EOF_PROMPT'
+              cat <<'EOF'
+          あなたはこのリポジトリの設計担当です。GitHub Issue #${{ env.ISSUE }} の設計書を書きます。コードは変更しません。毎回新しい文脈で始まるので、チャット履歴は無い前提で進めます。
+
+          1. CLAUDE.md（AGENTS.md を取り込み済み）と docs/agents/dev-flow.md の「設計」「トークン節約」、docs/agents/local.md に従う。読むのは必要なファイルだけ（300行を超えるファイルは grep -n で位置を決めて範囲を読む）。
+          2. `gh issue view ${{ env.ISSUE }} --comments` で Issue を読む。Issue が挙げるファイル・文書の節と、設計に必要な既存コードだけを読む。
+          3. 計画の再提示と承認待ちは不要。着手の印 agent:claude は付与済み。
+          4. origin/main 起点で `claude/issue-${{ env.ISSUE }}` ブランチを切る。
+          5. 設計書を `docs/design/${{ env.ISSUE }}-<短い英小文字の名前>.md` に1本だけ書く。見出しは .github/ISSUE_TEMPLATE/design.md に合わせて `## ` で書き、該当なしの見出しは「なし」と書いて消さない。実装役が質問せずに書ける粒度にし、受け入れ条件は機械で確かめられる形にする。実装を分けるなら「段の分け方」に段ごとのIssueのタイトル・受け入れ条件・依存を書く（Issue は作らない）。
+          6. 変えてよいのはその設計書1本だけ。コード・設定・他の文書は変えない。
+          7. 題材・学習内容・授業の流れ・評価・三原則・安全・個人情報に関わる判断は自分で決めず、「判断が必要な点」に選択肢と推す案を書く。無ければその節は「なし」の1語だけにする。
+          8. コミットして push し、`gh pr create --draft` で下書きPRを作る。PR本文に「Closes #${{ env.ISSUE }}」、設計書のファイル名、要点（5行以内）、判断が必要な点の一覧（無ければ「なし」）を書く。
+          9. 絶対にマージしない（`gh pr merge` 禁止）。main へ直接 push しない。
+          10. 必要な情報が足りず設計を書けないときは、推測で進めず、分かったことと選択肢を Issue にコメントし、`needs-decision` を付けて `agent:claude` を外して止まる。
+          11. サブエージェントやバックグラウンド実行は使わず、すべての作業をこの1回の実行の中で自分で終える。
+          EOF
+              echo 'EOF_PROMPT'
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo 'text<<EOF_PROMPT'
+              cat <<'EOF'
+          あなたはこのリポジトリの実装担当です。GitHub Issue #${{ env.ISSUE }} を実装します。毎回新しい文脈で始まるので、チャット履歴は無い前提で進めます。
+
+          1. CLAUDE.md（AGENTS.md を取り込み済み）と docs/agents/dev-flow.md の「実装」「トークン節約」、docs/agents/local.md に従う。読むのは必要なファイルだけ。
+          2. `gh issue view ${{ env.ISSUE }} --comments` で Issue を読む。Issue本文が設計の正本（docs/design/ の設計書を指していればその該当節も）。本文が挙げるファイルだけ読む（300行を超えるファイルは範囲を決めて読む）。
+          3. Issue は承認済み（ready）なので、計画の再提示と承認待ちは不要。着手の印 agent:claude は付与済み。
+          4. origin/main 起点で `claude/issue-${{ env.ISSUE }}` ブランチを切り、Issue の受け入れ条件をすべて満たす実装をする。設計に無い変更はしない。
+          5. PROJECT.md「検証コマンド」のうち「手元＋CI」のコマンドと `npm run build:css` を実行する（依存は導入済み。E2E は手元で実行せず CI に任せる）。版数 steam-kids-cache-dev は変えない。受け入れ条件を1つずつ確かめ、実行していないものを通ったと書かない。テストの書き換え・skip・期待値のコード合わせは禁止。node_modules はコミットしない。
+          6. コミットして push し、`gh pr create --draft` で下書きPRを作る。PR本文に「Closes #${{ env.ISSUE }}」（Issueが複数PRに分けると定め、残りがある途中の1本なら「Refs #${{ env.ISSUE }}」と、このPRが受け持つ範囲）、変更内容、確認した受け入れ条件、未確認の点、「設計に無かった判断」（無ければ「なし」）を書き、独立した1行として「E2E: <関係するシナリオ名>」を書く。
+          7. 絶対にマージしない（`gh pr merge` 禁止）。main へ直接 push しない。
+          8. 設計に無い小さな数値・細部（寸法・色・表示の文言など、学習内容を変えないもの）は、設計の意図に合う値を自分で決めて進め、PR本文の「設計で補った細部」に1行ずつ書く。題材・学習内容・三原則・安全・個人情報・ログインに関わる判断は自分で決めない。
+          9. 同じ失敗が修正2回で直らない、または自分で決めてはいけない判断が出たら、推測で進めず、分かったことと選択肢を Issue にコメントし、`needs-decision` を付けて `agent:claude` を外して止まる。
+          10. サブエージェントやバックグラウンド実行は使わず、すべての作業をこの1回の実行の中で自分で終える（応答を終えた時点で実行は打ち切られる）。
+          EOF
+              echo 'EOF_PROMPT'
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Claude で実装・設計する（design は Opus、他は Sonnet）
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # 前のIssueのマージ後は、このワークフロー自身（github-actions）が次の実行を起こすため許可する
+          allowed_bots: "github-actions[bot]"
+          claude_args: >-
+            --model ${{ needs.pick.outputs.kind == 'design' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+            --max-turns 80
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep"
+            --disallowedTools "Agent,Task,Bash(gh pr merge:*)"
+          prompt: ${{ steps.prompt.outputs.text }}
+
+
+      - name: 失敗したら印を外して理由を残す
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue_number = Number(process.env.ISSUE);
+            try {
+              await github.rest.issues.removeLabel({...context.repo, issue_number, name: 'agent:claude'});
+            } catch (e) { core.info(`ラベル除去: ${e.message}`); }
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({...context.repo, issue_number,
+              body: `自動実装が失敗しました（着手の印 \`agent:claude\` は外しました）。ログ：${url}\n\n再実行は、このIssueの \`ready\` を付け直すか、Actions の claude-implement を手動実行してください。`});
+
+
+      - name: PRが作られずに終わったら印を外して理由を残す
+        if: success()
+        uses: actions/github-script@v7
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        with:
+          script: |
+            const fs = require('fs');
+            const {owner, repo} = context.repo;
+            const issue_number = Number(process.env.ISSUE);
+            const openPrs = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
+            const re = new RegExp(`(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${issue_number}\\b`, 'i');
+            if (openPrs.some((p) => re.test(p.body || ''))) return;
+
+            const issue = (await github.rest.issues.get({owner, repo, issue_number})).data;
+            const labels = issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
+            try {
+              await github.rest.issues.removeLabel({owner, repo, issue_number, name: 'agent:claude'});
+            } catch (e) { core.info(`ラベル除去: ${e.message}`); }
+
+            // Claudeが needs-decision を付けて理由をコメント済みなら、重ねてコメントしない
+            if (labels.includes('needs-decision')) return;
+
+            let last = '';
+            try {
+              const msgs = JSON.parse(fs.readFileSync(process.env.EXECUTION_FILE, 'utf8'));
+              const results = msgs.filter((m) => m && m.type === 'result' && typeof m.result === 'string');
+              last = results.length ? results[results.length - 1].result : '';
+            } catch (e) { core.info(`execution_file を読めない: ${e.message}`); }
+            last = last.slice(0, 3000).replace(/\b(ghp_|gho_|ghs_|sk-)[A-Za-z0-9_\-]*/g, '***');
+
+            const url = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const tail = last ? `\n\nClaudeの最後の発言：\n\n${last}` : '';
+            await github.rest.issues.createComment({owner, repo, issue_number,
+              body: `PRが作られずに終わった（着手の印 \`agent:claude\` は外しました）。ログ：${url}${tail}`});
+
+
+      # ===== 自動マージ（条件は docs/agents/local.md「自動マージ」） =====
+      # 判定の本体は、実装役が触れた作業ツリーではなく main から取り出し直す
+      - name: 判定スクリプトを main から取り出す
+        if: success()
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: .auto-main
+          persist-credentials: false
+
+      - name: 自動マージの対象PRを探す
+        id: pr
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const {labelNames, linksIssue, humanReason} = require(`${process.env.GITHUB_WORKSPACE}/.auto-main/.github/scripts/auto-flow.cjs`);
+            const n = Number(process.env.ISSUE);
+            const prs = (await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100}))
+              .filter((p) => linksIssue(p.body, n) && p.user.login === 'claude[bot]');
+            if (prs.length !== 1) { core.info(`対象PRが1件でない（${prs.length}件）。自動マージしない`); core.setOutput('number', ''); return; }
+            const pr = prs[0];
+            const issue = (await github.rest.issues.get({owner, repo, issue_number: n})).data;
+            const issueLabels = labelNames(issue);
+            const files = await github.paginate(github.rest.pulls.listFiles, {owner, repo, pull_number: pr.number, per_page: 100});
+            let doc = '';
+            if (issueLabels.includes('design') && files.length === 1 && files[0].status !== 'removed') {
+              const res = await github.rest.repos.getContent({owner, repo, path: files[0].filename, ref: pr.head.sha});
+              doc = Buffer.from(res.data.content || '', 'base64').toString('utf8');
+            }
+            core.setOutput('number', String(pr.number));
+            core.setOutput('sha', pr.head.sha);
+            core.setOutput('human', humanReason({issueLabels, files, prBody: pr.body, issue: n, doc}));
+
+      - name: 別の文脈の審査役（読み取りのみ）でマージしてよいか判定する
+        id: review
+        if: success() && steps.pr.outputs.number != '' && steps.pr.outputs.human == ''
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # 前のIssueのマージ後は、このワークフロー自身（github-actions）が次の実行を起こすため許可する
+          allowed_bots: "github-actions[bot]"
+          claude_args: >-
+            --model claude-sonnet-5-5
+            --max-turns 30
+            --allowedTools "Read,Glob,Grep,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*)"
+          prompt: |
+            あなたは審査役です。コードは変更しません。PR #${{ steps.pr.outputs.number }}（Issue #${{ env.ISSUE }} の自動実装）を、人の確認なしにマージしてよいかだけを判定します。
+            読むもの：`gh issue view ${{ env.ISSUE }} --comments`、`gh pr view ${{ steps.pr.outputs.number }}`、`gh pr diff ${{ steps.pr.outputs.number }}`。ほかに PROJECT.md の三原則・非目標の節と、必要なら差分に出たファイルの該当箇所だけ。
+            Issue の種類：${{ env.KIND }}（design は設計書PR、implement は実装PR）
+            implement のときは次の1〜6、design のときは下の D1〜D4 のすべてを満たすときだけ MERGE。1つでも欠ける、または判断できないときは HUMAN。
+            PR本文が「Closes」でなく「Refs #${{ env.ISSUE }}」（Issue が複数PRに分けてよいと定めた途中の1本）のときは、条件1・3・4を、このPRが本文で受け持つと書いた範囲について判断する。Issue の残りの範囲が未実装なことだけを理由に HUMAN にしない。受け持つ範囲が本文に書かれていない、または Issue が分割を認めていないときは HUMAN。
+            1. 変更が Issue の「実装仕様」「実装場所・影響範囲」の範囲内で、設計に無い変更が無い。三原則・非目標に反しない。
+            2. PR本文の「設計に無かった判断」が「なし」。「設計で補った細部」は、学習内容・安全・個人情報・ログインに関わらず、設計と Issue の意図に合うものだけ。
+            3. PR本文に未解決の確認事項・未確認の受け入れ条件が無い（人の目で見る確認がマージ後でよいと Issue が認めているものは除く）。
+            4. Issue の「受け入れ条件」がすべて確認済みと書かれ、差分と食い違わない。テストの書き換え・skip・期待値の合わせ込みが無い。
+            5. Issue の検証計画・本文が、マージ前に悠さんの確認（実機・授業・目視）を求めていない。
+            6. 秘密情報・認証（ログイン）・個人情報・安全の扱いを新たに変えていない。
+            D1. 差分が docs/design/ の下だけ。
+            D2. 設計書の「判断が必要な点」が「なし」。題材・学習内容・授業の流れ・評価について、選択肢を並べたまま決めていない点が本文に残っていない。
+            D3. 設計が Issue の目的と範囲を超えていない。受け入れ条件が機械で確かめられる形で書かれている。
+            D4. 安全・個人情報・ログインに関わる設計を含まない。
+            最後の行を必ず次のどちらかにする（ほかの行は短く理由を書く）：
+            VERDICT: MERGE
+            VERDICT: HUMAN <理由を1文>
+
+
+      - name: CI が緑なら auto-merge に渡し、満たさなければ人に回す
+        # 審査のステップが失敗しても飛ばさない（判定が読めなければ人に回し、列を止めない）
+        if: ${{ !cancelled() && steps.pr.outputs.number != '' }}
+        uses: actions/github-script@v7
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.pr.outputs.sha }}
+          HUMAN: ${{ steps.pr.outputs.human }}
+          REVIEW_FILE: ${{ steps.review.outputs.execution_file }}
+        with:
+          script: |
+            const fs = require('fs');
+            const {checksState} = require(`${process.env.GITHUB_WORKSPACE}/.auto-main/.github/scripts/auto-flow.cjs`);
+            const {owner, repo} = context.repo;
+            const pull_number = Number(process.env.PR);
+            const url = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const toHuman = async (why) => {
+              await github.rest.issues.addLabels({owner, repo, issue_number: pull_number, labels: ['human-merge']});
+              await github.rest.issues.createComment({owner, repo, issue_number: pull_number,
+                body: `自動マージしませんでした。悠さんの確認をお願いします。\n\n理由：${why}\n\nこのPRを待つ間も、同じファイルを触らない次の Issue へ進みます。\n\nログ：${url}`});
+              core.info(`人に回す：${why}`);
+              // このPRを待つ間も、重ならない次の ready へ進む
+              await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'claude-implement.yml', ref: 'main'});
+            };
+            if (process.env.HUMAN) return toHuman(process.env.HUMAN);
+
+            // 審査役の判定
+            let verdict = '';
+            try {
+              const msgs = JSON.parse(fs.readFileSync(process.env.REVIEW_FILE, 'utf8'));
+              const r = msgs.filter((m) => m && m.type === 'result' && typeof m.result === 'string').pop();
+              verdict = ((r && r.result) || '').trim().split('\n').filter((l) => l.startsWith('VERDICT:')).pop() || '';
+            } catch (e) { core.info(`審査の結果を読めない: ${e.message}`); }
+            if (verdict.trim() !== 'VERDICT: MERGE') return toHuman(verdict ? verdict.replace(/^VERDICT:\s*HUMAN\s*/, '審査役：') : '審査役の判定が読めない');
+
+            // CI：必須の checks・e2e が現れ、head のチェックがすべて緑になるまで最大30分待つ
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            let ci = 'pending';
+            for (let i = 0; i < 60 && ci === 'pending'; i++) {
+              const pr = (await github.rest.pulls.get({owner, repo, pull_number})).data;
+              if (pr.head.sha !== process.env.SHA) return toHuman('審査のあとに新しいコミットが入った');
+              const runs = await github.paginate(github.rest.checks.listForRef, {owner, repo, ref: process.env.SHA, per_page: 100});
+              const st = (await github.rest.repos.getCombinedStatusForRef({owner, repo, ref: process.env.SHA})).data.statuses;
+              ci = checksState(runs, st);
+              if (ci === 'pending') await sleep(30000);
+            }
+            if (ci !== 'green') return toHuman(ci === 'red' ? 'CI に失敗がある' : 'CI が30分で終わらない');
+
+            // マージは既存の auto-merge.yml に任せる（次の Issue へ進むのもマージ後にそちらが起こす）。
+            // Actions のトークンで付けたラベルはイベントを起こさないので、判定は手動実行で起こす
+            await github.rest.issues.addLabels({owner, repo, issue_number: pull_number, labels: ['auto-merge']});
+            await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'auto-merge.yml', ref: 'main', inputs: {pr: String(pull_number)}});
