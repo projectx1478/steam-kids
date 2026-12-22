@@ -1,7 +1,8 @@
 name: claude-implement
 
 # ready のIssueは Sonnet で実装し、design のIssueは Opus で docs/design/ の設計書を書いて、下書きPRを作る。
-# 1件ずつ、design を先に、番号の若い順。条件を満たす PR だけ自動マージする（docs/agents/local.md）。
+# 1件ずつ、design を先に、番号の若い順。審査と CI を通った PR だけ auto-merge ラベルを付け、
+# マージは auto-merge.yml に任せる（docs/agents/local.md）。
 # 判定の本体は .github/scripts/auto-flow.cjs（テストは test/auto-flow.test.mjs）。
 # 着手中の印は既存の agent:claude ラベル（AGENTS.md「並行作業の衝突回避」のロック）。
 # agent:claude の付いたオープンIssueがある間は次に進まない（PRがマージされてIssueが閉じたら次へ）。
@@ -295,7 +296,7 @@ jobs:
             VERDICT: HUMAN <理由を1文>
 
 
-      - name: 条件を満たせばマージし、次の ready へ進む
+      - name: CI が緑なら auto-merge に渡し、満たさなければ人に回す
         if: success() && steps.pr.outputs.number != ''
         uses: actions/github-script@v7
         env:
@@ -306,7 +307,7 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const {closesIssue, checksState} = require(`${process.env.GITHUB_WORKSPACE}/.auto-main/.github/scripts/auto-flow.cjs`);
+            const {checksState} = require(`${process.env.GITHUB_WORKSPACE}/.auto-main/.github/scripts/auto-flow.cjs`);
             const {owner, repo} = context.repo;
             const pull_number = Number(process.env.PR);
             const url = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
@@ -342,21 +343,7 @@ jobs:
             }
             if (ci !== 'green') return toHuman(ci === 'red' ? 'CI に失敗がある' : 'CI が30分で終わらない');
 
-            // 下書きを外してマージ（squash）
-            const pr = (await github.rest.pulls.get({owner, repo, pull_number})).data;
-            try {
-              if (pr.draft) await github.graphql('mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { clientMutationId } }', {id: pr.node_id});
-              await github.rest.pulls.merge({owner, repo, pull_number, merge_method: 'squash', sha: process.env.SHA});
-            } catch (e) { return toHuman(`マージできない（${e.message}）`); }
-            // Actions のトークンでのマージは push イベントを起こさないので、配信（Pages）は自分で起動する
-            await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'pages.yml', ref: 'main'});
-            await github.rest.issues.createComment({owner, repo, issue_number: pull_number,
-              body: `自動マージしました（CI 緑・審査役 MERGE・範囲内）。ログ：${url}`});
-            // 分割実装の途中のPR（Closes でなく Refs）なら、同じIssueの次の1本へ進めるよう着手の印を外す
-            const issueN = Number(process.env.ISSUE);
-            if (!closesIssue(pr.body, issueN)) {
-              try { await github.rest.issues.removeLabel({owner, repo, issue_number: issueN, name: 'agent:claude'}); }
-              catch (e) { core.info(`ラベル除去: ${e.message}`); }
-            }
-            // Actions のトークンでのマージは pull_request イベントを起こさないので、次の ready へは自分で進める
-            await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'claude-implement.yml', ref: 'main'});
+            // マージは既存の auto-merge.yml に任せる（次の Issue へ進むのもマージ後にそちらが起こす）。
+            // Actions のトークンで付けたラベルはイベントを起こさないので、判定は手動実行で起こす
+            await github.rest.issues.addLabels({owner, repo, issue_number: pull_number, labels: ['auto-merge']});
+            await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'auto-merge.yml', ref: 'main', inputs: {pr: String(pull_number)}});

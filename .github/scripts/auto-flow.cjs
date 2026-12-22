@@ -60,20 +60,28 @@ function noJudgementPoints(doc) {
   return /^(?:[-*]\s*)?なし\s*(?:[（(][^\n]*[）)])?\s*。?$/.test(section);
 }
 
+// 設計書PRを自動マージしない理由。無ければ ''
+function designReason({files, doc}) {
+  const names = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+  const outside = names.filter((f) => !/^docs\/design\/[^/]+\.md$/.test(f));
+  if (outside.length) return `design の PR が docs/design/ 以外を変えている（${outside.join('、')}）`;
+  if (files.length !== 1) return '設計書が1本でない';
+  if (!noJudgementPoints(doc)) return '設計書に「判断が必要な点」がある（または書かれていない）';
+  return '';
+}
+
 // 審査役に進めず人に回す理由。無ければ ''。doc は設計書PRの設計書の本文。
 function humanReason({issueLabels, files, prBody, issue, doc}) {
   const names = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
   const list = (fs) => fs.join('、');
   if (issueLabels.includes('design')) {
-    const outside = names.filter((f) => !/^docs\/design\/[^/]+\.md$/.test(f));
-    if (outside.length) return `design の PR が docs/design/ 以外を変えている（${list(outside)}）`;
-    if (files.length !== 1) return '設計書が1本でない';
-    if (!noJudgementPoints(doc)) return '設計書に「判断が必要な点」がある（または書かれていない）';
+    const why = designReason({files, doc});
+    if (why) return why;
     if (!closesIssue(prBody, issue)) return '設計書PRが Closes で Issue を閉じていない';
   }
   if (issueLabels.includes('human-merge')) return 'Issue に human-merge が付いている';
   if (issueLabels.includes('needs-decision')) return 'Issue が needs-decision（判断待ち）';
-  const rule = names.filter((f) => /^(\.github\/|\.claude\/|\.githooks\/|docs\/agents\/|AGENTS\.md$|CLAUDE\.md$)/.test(f));
+  const rule = names.filter((f) => /^(\.github\/|\.claude\/|\.githooks\/|docs\/agents\/|AGENTS\.md$|CLAUDE\.md$|opencode\.json$)/.test(f));
   if (rule.length) return `ルール・CI のファイルを変えている（${list(rule)}）`;
   const sensitive = names.filter((f) => !f.startsWith('docs/') && /^workers\/|auth|login|roster|guardian|sync|名簿/i.test(f));
   if (sensitive.length) return `ログイン・個人情報・同期サーバーに関わるファイルを変えている（${list(sensitive)}）`;
@@ -93,4 +101,4 @@ function checksState(runs, statuses, required = ['checks', 'e2e']) {
     statuses.every((s) => s.state === 'success') ? 'green' : 'pending';
 }
 
-module.exports = {labelNames, closesIssue, linksIssue, stripCode, pickCandidate, noJudgementPoints, humanReason, checksState};
+module.exports = {labelNames, closesIssue, linksIssue, stripCode, pickCandidate, noJudgementPoints, designReason, humanReason, checksState};
