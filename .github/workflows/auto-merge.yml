@@ -46,7 +46,6 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const log = (m) => core.info(m);
-            const { checksState, designReason, closesIssue, stripCode, labelNames } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/auto-flow.cjs`);
             const dispatch = (workflow_id) => github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id, ref: 'main' });
 
             // 対象PRの番号を決める
@@ -62,6 +61,8 @@ jobs:
             if (pr.head.repo?.full_name !== `${owner}/${repo}`) { log('forkのPRは対象外'); return; }
             if (!labels.includes('auto-merge')) { log('auto-mergeラベルなし'); return; }
             if (labels.includes('human-merge') || labels.includes('needs-decision')) { log('人へ回すラベルあり'); return; }
+            // 対象外のPRはここまでに抜ける（main に判定スクリプトが入る前の PR でも失敗させない）
+            const { checksState, designReason, closesIssue, stripCode, labelNames } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/auto-flow.cjs`);
 
             // 自動実装のPRをここで止めると誰も気づかないので、人に回して次の Issue へ進める
             const giveUp = async (why) => {
