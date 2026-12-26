@@ -5,7 +5,9 @@
       "Bash(git clean:*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
-      "Bash(rm -rf:*)",
+      "Bash(rm -rf:*)"
+    ],
+    "ask": [
       "mcp__github__merge_pull_request"
     ]
   },
