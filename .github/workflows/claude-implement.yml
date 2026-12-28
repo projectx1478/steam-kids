@@ -162,9 +162,16 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
 
+      # 同じPCの runner どうしが ~/.claude/downloads を共有すると、同時の導入で
+      # 「Checksum verification failed」になる。Claude のステップだけ、ジョブごとの HOME を使う
+      - name: Claude 用の HOME を作る
+        run: mkdir -p "$RUNNER_TEMP/claude-home"
+
       - name: Claude で実装・設計する（design は Opus、他は Sonnet）
         id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          HOME: ${{ runner.temp }}/claude-home
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # 前のIssueのマージ後は、このワークフロー自身（github-actions）が次の実行を起こすため許可する
@@ -267,6 +274,8 @@ jobs:
         id: review
         if: success() && steps.pr.outputs.number != '' && steps.pr.outputs.human == ''
         uses: anthropics/claude-code-action@v1
+        env:
+          HOME: ${{ runner.temp }}/claude-home
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # 前のIssueのマージ後は、このワークフロー自身（github-actions）が次の実行を起こすため許可する
