@@ -66,9 +66,7 @@ export function initGate({ onUnlock }) {
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) location.reload();
   });
-  // 空のunloadリスナーもkids-playerのadmin-auth.jsと同様に追加する
-  // （ブラウザによってはunloadリスナーの有無がbfcache適格性に影響するため）。
-  window.addEventListener('unload', () => {});
+  // unloadリスナーは新しいブラウザが禁止するため使わない。bfcacheから復元されても上のpageshowで必ずリロードする。
   // pageshow.persistedが発火しないブラウザ向けの保険。back_forwardナビゲーションなら
   // 念のためゲートを再表示する。
   try {
