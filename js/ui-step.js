@@ -136,7 +136,7 @@ function stepChipLabel(step) {
 // renderStepのたびに更新する（Issue #91）。
 function renderHeader() {
   const { wrap, back, title, chip, menuStage, menuTitle, menuChip, menuDots, menuNav } = headerEls();
-  wrap.style.display = 'flex';
+  wrap.classList.remove('hidden');
   title.textContent = S.unit ? `${S.unit.title} ・ ${S.lesson.title}` : S.lesson.title;
   chip.textContent = stepChipLabel(currentStep());
   // Tailwindの`flex`ユーティリティ(back.classListが持つ)はUA既定の[hidden]より強いため、
@@ -149,7 +149,7 @@ function renderHeader() {
   menuChip.textContent = chip.textContent;
   if (!compact) menuDots.innerHTML = '';
   // 離れる(#menu-home)は まとめ 以外のレッスン内の全画面で出す（まとめの出口は本文とバーにあり、メニューは とじる のみ。Issue #574）。
-  menuNav.style.display = currentStep().kind === 'summary' ? 'none' : 'flex';
+  menuNav.classList.toggle('hidden', currentStep().kind === 'summary');
   // クレジット・ほごしゃの かた はレッスン外（title・map）のみ（Issue #552）。
   // レッスンを離れるとページを読み直すので、戻す処理は要らない。
   for (const id of ['menu-credit-open', 'menu-guardian']) {
@@ -162,7 +162,7 @@ function renderHeader() {
 // ためしあそび（Issue #403）：← と離れる(menuNav) を隠し、画面上部に帯を常時出す（開発者の取り違え防止）。
 function renderTrialBand(back) {
   back.style.display = 'none';
-  headerEls().menuNav.style.display = 'none';
+  headerEls().menuNav.classList.add('hidden');
   if (document.getElementById('trial-band')) return;
   const band = document.createElement('div');
   band.id = 'trial-band';
