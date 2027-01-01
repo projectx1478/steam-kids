@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const { pickCandidate, noJudgementPoints, humanReason, checksState } =
+const { pickCandidate, noJudgementPoints, humanReason, checksState, causeOf, settleAction } =
   createRequire(import.meta.url)('../.github/scripts/auto-flow.cjs');
 
 const issue = (number, labels, body = '') => ({ number, title: `t${number}`, labels, body });
@@ -62,4 +62,50 @@ test('CI は必須チェックが揃って緑のときだけ green', () => {
 test('実装は Sonnet、設計は Opus で動かす', () => {
   const yml = readFileSync(new URL('../.github/workflows/claude-implement.yml', import.meta.url), 'utf8');
   assert.match(yml, /--model \$\{\{ needs\.pick\.outputs\.kind == 'design' && 'claude-opus-5-5' \|\| 'claude-sonnet-5-5' \}\}/);
+});
+
+test('auto:later は design を含むほかの候補の後ろ。ほかに無ければ選ぶ', () => {
+  const later = issue(10, ['ready', 'auto:later']);
+  assert.equal(pickCandidate({ issues: [later, issue(20, ['ready'])] }).number, 20);
+  assert.equal(pickCandidate({ issues: [issue(5, ['design', 'auto:later']), issue(20, ['ready'])] }).number, 20);
+  assert.equal(pickCandidate({ issues: [later] }).number, 10);
+});
+
+const end = (o) => settleAction({ result: 'failure', minutes: 30, timeoutMinutes: 100, cause: 'other', hasPr: false, closed: false, issueLabels: ['ready', 'agent:claude'], failCount: 0, ...o });
+const got = (a) => [a.removeAgent, a.addLabels, a.prHuman, a.dispatch];
+
+test('後始末：終わり方ごとのラベルと起動', () => {
+  assert.deepEqual(got(end({ result: 'success', hasPr: true })), [false, [], false, false]);
+  assert.deepEqual(got(end({ closed: true })), [false, [], false, false]);
+  assert.deepEqual(got(end({ issueLabels: ['needs-decision'], cause: 'systemic' })), [true, [], false, true]);
+  assert.deepEqual(got(end({ cause: 'systemic', failCount: 2 })), [true, [], false, false]);
+  assert.deepEqual(got(end({ hasPr: true })), [false, [], true, true]);
+  assert.deepEqual(got(end({ hasPr: true, result: 'cancelled', minutes: 100 })), [false, [], true, true]);
+  assert.deepEqual(got(end({ hasPr: true, result: 'cancelled' })), [false, [], true, false]);
+  assert.deepEqual(got(end({ result: 'cancelled', minutes: 99 })), [true, ['needs-decision'], false, true]);
+  assert.deepEqual(got(end({ cause: 'max_turns' })), [true, ['needs-decision'], false, true]);
+  assert.deepEqual(got(end({ result: 'cancelled', minutes: 98 })), [true, ['auto:later'], false, false]);
+  assert.deepEqual(got(end({})), [true, ['auto:later'], false, true]);
+  assert.deepEqual(got(end({ result: 'success', failCount: 1 })), [true, ['auto:later'], false, true]);
+  assert.deepEqual(got(end({ failCount: 2 })), [true, ['needs-decision'], false, true]);
+});
+
+test('Claude の実行記録から原因を分ける', () => {
+  const cause = (r, outcome = 'failure', jobStatus = 'failure') =>
+    causeOf({ messages: r ? [{ type: 'result', subtype: 'success', num_turns: 20, ...r }] : [], outcome, jobStatus });
+  assert.equal(cause({ subtype: 'error_max_turns', is_error: true }), 'max_turns');
+  assert.equal(cause({ subtype: 'error_during_execution', num_turns: 2 }), 'systemic');
+  assert.equal(cause({ is_error: true, result: 'API Error: 529 overloaded_error' }), 'systemic');
+  assert.equal(cause({ is_error: true, result: "You've hit your usage limit" }), 'systemic');
+  assert.equal(cause({ subtype: 'error_during_execution', is_error: true }), 'other');
+  assert.equal(cause(null), 'systemic');
+  assert.equal(cause(null, 'skipped'), 'systemic');
+  assert.equal(cause(null, 'cancelled', 'cancelled'), 'other');
+  assert.equal(cause({ num_turns: 2 }, 'success', 'success'), 'other');
+});
+
+test('後始末の時間切れの基準は実装ジョブの timeout-minutes と同じで、全ジョブが ubuntu-latest', () => {
+  const yml = readFileSync(new URL('../.github/workflows/claude-implement.yml', import.meta.url), 'utf8');
+  assert.equal(yml.match(/TIMEOUT_MINUTES: '(\d+)'/)[1], yml.match(/timeout-minutes: (\d+)/)[1]);
+  assert.deepEqual(yml.match(/runs-on: .*/g), Array(3).fill('runs-on: ubuntu-latest'));
 });

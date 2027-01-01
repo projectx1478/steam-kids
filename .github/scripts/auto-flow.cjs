@@ -43,8 +43,9 @@ function pickCandidate({issues, openPrs = [], waitFiles = [], mergedBody = '', l
     if (overlap.length) log(`#${i.number} は確認待ちの PR と同じファイル（${overlap.join('、')}）を触るので後回し`);
     return !overlap.length;
   });
-  // design（設計書）を先に、その中と残りは番号の若い順
-  cands.sort((a, b) => (labelNames(b).includes('design') - labelNames(a).includes('design')) || a.number - b.number);
+  // auto:later（一度つまずいた）は後ろ。その中は design（設計書）を先に、さらに番号の若い順
+  const has = (i, l) => labelNames(i).includes(l);
+  cands.sort((a, b) => (has(a, 'auto:later') - has(b, 'auto:later')) || (has(b, 'design') - has(a, 'design')) || a.number - b.number);
   const c = cands[0];
   return c ? {number: c.number, title: c.title, kind: labelNames(c).includes('design') ? 'design' : 'implement'} : null;
 }
@@ -101,4 +102,36 @@ function checksState(runs, statuses, required = ['checks', 'e2e']) {
     statuses.every((s) => s.state === 'success') ? 'green' : 'pending';
 }
 
-module.exports = {labelNames, closesIssue, linksIssue, stripCode, pickCandidate, noJudgementPoints, designReason, humanReason, checksState};
+// Claude の実行記録から、終わった原因を分ける：'max_turns'（大きすぎ）・'systemic'（環境側。数えない）・'other'
+// outcome は Claude の段の結果、jobStatus はその時点のジョブの状態
+function causeOf({messages, outcome, jobStatus}) {
+  const r = (messages || []).filter((m) => m && m.type === 'result').pop();
+  if (r && r.subtype === 'error_max_turns') return 'max_turns';
+  // 取り消し・時間切れは記録が無くても環境側にしない（settleAction が時間で分ける）
+  if (jobStatus === 'cancelled' || outcome === 'cancelled') return 'other';
+  const failed = outcome !== 'success' || !!(r && (r.is_error || r.subtype !== 'success'));
+  if (!failed) return 'other';
+  if (!r || !(r.num_turns >= 5)) return 'systemic';
+  const error = r.is_error ? [r.result, r.api_error_status, ...(r.errors || [])].join(' ') : '';
+  return /usage limit|hit your (\w+ )?limit|rate.?limit|overloaded|authentication|oauth token|invalid api key|credit balance|API Error:\s*(401|403|429|529)|\b(429|529)\b/i.test(error)
+    ? 'systemic' : 'other';
+}
+
+// 実装ジョブが終わったあとの後始末（上の行から順に当てはめる）。
+// result は implement ジョブの結果、failCount はこれより前の失敗の回数。
+// 返すのは {kind, removeAgent, addLabels, prHuman, dispatch}
+function settleAction({result, minutes = 0, timeoutMinutes, cause, hasPr, closed, issueLabels, failCount = 0}) {
+  const act = (kind, o = {}) => ({kind, removeAgent: false, addLabels: [], prHuman: false, dispatch: false, ...o});
+  const cancelled = result === 'cancelled';
+  const timedOut = cancelled && minutes >= timeoutMinutes - 1;
+  const byHuman = cancelled && !timedOut;
+  if (closed || (result === 'success' && hasPr)) return act('done');
+  if (issueLabels.includes('needs-decision')) return act('decision', {removeAgent: true, dispatch: true});
+  if (cause === 'systemic') return act('systemic', {removeAgent: true});
+  if (hasPr) return act('pr', {prHuman: true, dispatch: !byHuman});
+  if (timedOut || cause === 'max_turns') return act('too_big', {removeAgent: true, addLabels: ['needs-decision'], dispatch: true});
+  if (byHuman) return act('cancelled', {removeAgent: true, addLabels: ['auto:later']});
+  return act('failed', {removeAgent: true, addLabels: [failCount >= 2 ? 'needs-decision' : 'auto:later'], dispatch: true});
+}
+
+module.exports = {labelNames, closesIssue, linksIssue, stripCode, pickCandidate, noJudgementPoints, designReason, humanReason, checksState, causeOf, settleAction};
