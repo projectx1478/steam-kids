@@ -46,7 +46,7 @@ jobs:
           ref: main
 
       - id: pick
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const {owner, repo} = context.repo;
@@ -109,7 +109,7 @@ jobs:
           fetch-depth: 0
 
       - name: 着手の印（agent:claude）を付ける
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             await github.rest.issues.addLabels({...context.repo, issue_number: Number(process.env.ISSUE), labels: ['agent:claude']});
@@ -192,7 +192,7 @@ jobs:
 
       - name: PRが作られずに終わったら印を外して理由を残す
         if: success()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         with:
@@ -241,7 +241,7 @@ jobs:
       - name: 自動マージの対象PRを探す
         id: pr
         if: success()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const {owner, repo} = context.repo;
@@ -301,7 +301,7 @@ jobs:
       - name: CI が緑なら auto-merge に渡し、満たさなければ人に回す
         # 審査のステップが失敗しても飛ばさない（判定が読めなければ人に回し、列を止めない）
         if: ${{ !cancelled() && steps.pr.outputs.number != '' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           PR: ${{ steps.pr.outputs.number }}
           SHA: ${{ steps.pr.outputs.sha }}
@@ -354,7 +354,7 @@ jobs:
       - name: 終わった原因を出す（後始末の settle が使う）
         id: cause
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           # 失敗時に output が空でも読めるよう、claude-code-action の既定の置き場所も見る
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file || format('{0}/claude-execution-output.json', runner.temp) }}
@@ -382,7 +382,7 @@ jobs:
         with:
           ref: main
 
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           ISSUE: ${{ needs.pick.outputs.number }}
           RESULT: ${{ needs.implement.result }}
