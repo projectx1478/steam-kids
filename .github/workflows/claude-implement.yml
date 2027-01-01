@@ -88,12 +88,18 @@ jobs:
             core.info(`対象：#${c.number} ${c.title}（${c.kind}）`);
             core.setOutput('number', String(c.number));
             core.setOutput('kind', c.kind);
+            // 後ろに回す印は、選んだら外す
+            if (labelNames(issues.find((i) => i.number === c.number)).includes('auto:later')) {
+              await github.rest.issues.removeLabel({owner, repo, issue_number: c.number, name: 'auto:later'});
+            }
 
   implement:
     needs: pick
     if: needs.pick.outputs.number != ''
     runs-on: ubuntu-latest
     timeout-minutes: 100
+    outputs:
+      cause: ${{ steps.cause.outputs.cause }}
     env:
       ISSUE: ${{ needs.pick.outputs.number }}
       KIND: ${{ needs.pick.outputs.kind }}
@@ -184,20 +190,6 @@ jobs:
           prompt: ${{ steps.prompt.outputs.text }}
 
 
-      - name: 失敗したら印を外して理由を残す
-        if: failure()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const issue_number = Number(process.env.ISSUE);
-            try {
-              await github.rest.issues.removeLabel({...context.repo, issue_number, name: 'agent:claude'});
-            } catch (e) { core.info(`ラベル除去: ${e.message}`); }
-            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.issues.createComment({...context.repo, issue_number,
-              body: `自動実装が失敗しました（着手の印 \`agent:claude\` は外しました）。ログ：${url}\n\n再実行は、このIssueの \`ready\` を付け直すか、Actions の claude-implement を手動実行してください。`});
-
-
       - name: PRが作られずに終わったら印を外して理由を残す
         if: success()
         uses: actions/github-script@v7
@@ -238,7 +230,8 @@ jobs:
       # ===== 自動マージ（条件は docs/agents/local.md「自動マージ」） =====
       # 判定の本体は、実装役が触れた作業ツリーではなく main から取り出し直す
       - name: 判定スクリプトを main から取り出す
-        if: success()
+        # 失敗・取り消しのときも、最後の「原因を出す」段が使う
+        if: always()
         uses: actions/checkout@v7
         with:
           ref: main
@@ -357,3 +350,91 @@ jobs:
             // Actions のトークンで付けたラベルはイベントを起こさないので、判定は手動実行で起こす
             await github.rest.issues.addLabels({owner, repo, issue_number: pull_number, labels: ['auto-merge']});
             await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'auto-merge.yml', ref: 'main', inputs: {pr: String(pull_number)}});
+
+      - name: 終わった原因を出す（後始末の settle が使う）
+        id: cause
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          # 失敗時に output が空でも読めるよう、claude-code-action の既定の置き場所も見る
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file || format('{0}/claude-execution-output.json', runner.temp) }}
+          OUTCOME: ${{ steps.claude.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const fs = require('fs');
+            const {causeOf} = require(`${process.env.GITHUB_WORKSPACE}/.auto-main/.github/scripts/auto-flow.cjs`);
+            let messages = [];
+            try { messages = JSON.parse(fs.readFileSync(process.env.EXECUTION_FILE, 'utf8')); }
+            catch (e) { core.info(`execution_file を読めない: ${e.message}`); }
+            const cause = causeOf({messages, outcome: process.env.OUTCOME, jobStatus: process.env.JOB_STATUS});
+            core.info(`cause=${cause}`);
+            core.setOutput('cause', cause);
+
+  # 失敗・時間切れ・取り消しのあとも、その1件を後ろへ回して次の Issue へ進む（#886）
+  settle:
+    needs: [pick, implement]
+    if: always() && needs.pick.outputs.number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/github-script@v7
+        env:
+          ISSUE: ${{ needs.pick.outputs.number }}
+          RESULT: ${{ needs.implement.result }}
+          CAUSE: ${{ needs.implement.outputs.cause }}
+          # implement の timeout-minutes と同じ値にする
+          TIMEOUT_MINUTES: '100'
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const {settleAction, linksIssue, labelNames} = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/auto-flow.cjs`);
+            const issue_number = Number(process.env.ISSUE);
+            const url = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            const jobs = (await github.rest.actions.listJobsForWorkflowRun({owner, repo, run_id: context.runId, filter: 'latest'})).data.jobs;
+            const job = jobs.find((j) => j.name === 'implement') || {};
+            const minutes = job.started_at && job.completed_at ? (new Date(job.completed_at) - new Date(job.started_at)) / 60000 : 0;
+
+            const issue = (await github.rest.issues.get({owner, repo, issue_number})).data;
+            const openPrs = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
+            const pr = openPrs.find((p) => linksIssue(p.body, issue_number));
+            // 分割の途中の PR（Refs）は、ここへ来る前にマージされていることがある。失敗に数えない
+            const closedPrs = (await github.rest.pulls.list({owner, repo, state: 'closed', sort: 'updated', direction: 'desc', per_page: 30})).data;
+            const merged = closedPrs.some((p) => p.merged_at && job.started_at && p.merged_at >= job.started_at && linksIssue(p.body, issue_number));
+
+            // 失敗の回数：最後に ready を付けたか needs-decision を外した時より後の目印を数える
+            const events = await github.paginate(github.rest.issues.listEvents, {owner, repo, issue_number, per_page: 100});
+            const since = events.filter((e) => e.label && ((e.event === 'labeled' && e.label.name === 'ready') ||
+              (e.event === 'unlabeled' && e.label.name === 'needs-decision'))).map((e) => e.created_at).sort().pop() || '';
+            const comments = await github.paginate(github.rest.issues.listComments, {owner, repo, issue_number, per_page: 100});
+            const marker = '<!-- auto-fail -->';
+            const failCount = comments.filter((c) => c.user.login === 'github-actions[bot]' && c.created_at > since && (c.body || '').includes(marker)).length;
+
+            const act = settleAction({
+              result: process.env.RESULT, minutes, timeoutMinutes: Number(process.env.TIMEOUT_MINUTES), cause: process.env.CAUSE,
+              hasPr: !!pr || merged, closed: issue.state === 'closed', issueLabels: labelNames(issue), failCount,
+            });
+            core.info(`result=${process.env.RESULT} cause=${process.env.CAUSE} minutes=${Math.round(minutes)} → ${JSON.stringify(act)}`);
+
+            const comment = (n, body) => github.rest.issues.createComment({owner, repo, issue_number: n, body: `${body}\n\nログ：${url}`});
+            if (act.prHuman && pr && !labelNames(pr).includes('human-merge')) {
+              await github.rest.issues.addLabels({owner, repo, issue_number: pr.number, labels: ['human-merge']});
+              await comment(pr.number, '自動実装が途中で終わりました（失敗・時間切れ・取り消し）。悠さんの確認をお願いします。');
+            }
+            if (act.addLabels.length) await github.rest.issues.addLabels({owner, repo, issue_number, labels: act.addLabels});
+            if (act.removeAgent) {
+              try { await github.rest.issues.removeLabel({owner, repo, issue_number, name: 'agent:claude'}); }
+              catch (e) { core.info(`ラベル除去: ${e.message}`); }
+            }
+            const off = '着手の印 `agent:claude` は外しました。';
+            if (act.kind === 'systemic') await comment(issue_number, `自動実装が、利用枠・認証・混雑などの環境側の理由で止まったようです。${off}失敗の回数には数えません。次のきっかけ（PRのマージ・ラベル付け・手動実行）で再開します。`);
+            if (act.kind === 'too_big') await comment(issue_number, `時間か回数の上限で終わりました。大きすぎるようです。${off}分けてから \`ready\` に戻してください。`);
+            if (act.kind === 'cancelled') await comment(issue_number, `自動実装が取り消されました。${off}次はほかの Issue の後ろに回します。`);
+            if (act.kind === 'failed') await comment(issue_number, `${marker}\n自動実装が失敗しました（${failCount + 1}回目）。${off}` +
+              (act.addLabels.includes('needs-decision') ? '3回続いたので `needs-decision` を付けました。原因を直してから外してください。' : 'ほかの Issue の後ろに回して、もう一度試します。'));
+            if (act.dispatch) await github.rest.actions.createWorkflowDispatch({owner, repo, workflow_id: 'claude-implement.yml', ref: 'main'});

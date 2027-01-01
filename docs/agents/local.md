@@ -7,6 +7,7 @@
 - `design`のIssueは自動実行（Opus）で docs/design/ の設計書PRになる
 - `ready`のIssueは自動実行（Sonnet）で実装する。`ready`は悠さんが付ける（AGENTS.md・dev-flow.mdのとおり）
 - 仕組みは`.github/workflows/claude-implement.yml`：`design`を先に、その中と残りは番号の若い順に1件。`agent:claude`のIssueがある間は次へ進まない（確認待ちPRのIssueは数えない）。`needs-decision`・`保留`・他の`agent:*`・依存が未完のIssueは飛ばす。手動実行は Actions の claude-implement
+- 失敗・時間切れ・取り消しのあとは`claude-implement.yml`の`settle`ジョブが後始末して次へ進む（判定は`auto-flow.cjs`の`settleAction`）：利用枠・認証・混雑などは数えずに止まる／オープンPRがあれば`human-merge`を付けて次へ（人の取り消しは起動しない）／PRなしの時間切れ・回数の上限は`needs-decision`（分けてから`ready`に戻す）／人の取り消しは`auto:later`を付けて止まる／ほかの失敗は1・2回目が`auto:later`、3回目が`needs-decision`。`auto:later`の Issue はほかの候補の後ろ
 - PRがマージされると次の1件へ進む。`claude-watchdog.yml`（毎時）は、実行もPRも無いまま`agent:claude`が60分残った`ready`・`design`のIssueから印を外して起動し直す
 - 必要なもの：Secrets の`CLAUDE_CODE_OAUTH_TOKEN`と、Claude GitHub App
 
